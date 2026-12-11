@@ -1,6 +1,6 @@
 # Canasta by Mark — Unity project starter
 
-  This isn't a full Unity project folder (no `ProjectSettings`/`Library` — those only
+  .....This isn't a full Unity project folder (no `ProjectSettings`/`Library` — those only
 come from the Unity Editor itself, and this environment doesn't have Unity or the
 .NET SDK installed to generate or compile them). What's here is the real content:
 the rules engine and the MonoBehaviour views, ready to drop into a Unity project.
