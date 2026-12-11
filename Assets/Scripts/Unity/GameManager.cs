@@ -1,0 +1,367 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using Canasta.Core;
+
+namespace Canasta.UnityLayer
+{
+    /// <summary>
+    /// Owns the GameState/TurnController, is the single entry point UI events call
+    /// into, and pushes state into the views after every change. Attach to an
+    /// empty GameObject in the scene (e.g. "GameManager"); wire the view fields
+    /// below to the matching objects built by CanastaSceneBuilder (or by hand).
+    ///
+    /// Control scheme is click-to-select, not drag-and-drop (see CardView): select
+    /// cards in your hand/foot, then press one of the three buttons below.
+    ///
+    /// Assumes 2 players: Players[0] is the local player, Players[1] the opponent.
+    /// For 3-4 players, add more opponent HandView/MeldAreaView pairs and extend
+    /// RefreshAll() to loop over all non-local players.
+    /// </summary>
+    public class GameManager : MonoBehaviour
+    {
+        public static GameManager Instance { get; private set; }
+
+        [Header("Game setup")]
+        [SerializeField] private int playerCount = 2;
+
+        [Header("Local player views")]
+        [SerializeField] private HandView localHandView;
+        [SerializeField] private FootView localFootView;
+        [SerializeField] private MeldAreaView localMeldArea;
+
+        [Header("Opponent views")]
+        [SerializeField] private HandView opponentHandView;
+        [SerializeField] private MeldAreaView opponentMeldArea;
+
+        [Header("Shared piles & HUD")]
+        [SerializeField] private DiscardPileView discardPileView;
+        [SerializeField] private DrawPileView drawPileView;
+        [SerializeField] private HudController hud;
+
+        [Header("Opponent AI")]
+        [Tooltip("Pause before the AI's turn resolves, just so its move is visible rather than instant.")]
+        [SerializeField] private float aiMoveDelaySeconds = 0.6f;
+
+        public GameState State { get; private set; }
+        private TurnController _turnController;
+        private System.Random _rng;
+        private readonly HashSet<Card> _selectedCards = new HashSet<Card>();
+        private bool _aiTurnScheduled;
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+
+            if (localHandView != null) localHandView.OnCardClicked += HandleLocalCardClicked;
+            if (localFootView != null) localFootView.OnCardClicked += HandleLocalCardClicked;
+        }
+
+        private void Start()
+        {
+            StartNewGame();
+        }
+
+        public void StartNewGame()
+        {
+            CancelInvoke(nameof(PlayOpponentTurn));
+            CancelInvoke(nameof(ClearStatus));
+            _aiTurnScheduled = false;
+
+            _rng = new System.Random();
+            State = new GameState();
+            _selectedCards.Clear();
+
+            var deck = DeckBuilder.BuildShuffledDeck(playerCount, _rng);
+
+            for (int i = 0; i < playerCount; i++)
+            {
+                var player = new PlayerState
+                {
+                    MeldThreshold = GameRules.MeldThresholds[_rng.Next(GameRules.MeldThresholds.Length)]
+                };
+                State.Players.Add(player);
+            }
+
+            foreach (var player in State.Players)
+            {
+                player.Hand.AddRange(deck.GetRange(0, GameRules.HandSize));
+                deck.RemoveRange(0, GameRules.HandSize);
+
+                player.Foot.AddRange(deck.GetRange(0, GameRules.FootSize));
+                deck.RemoveRange(0, GameRules.FootSize);
+            }
+
+            foreach (var card in deck)
+            {
+                State.DrawPile.Push(card);
+            }
+            State.DiscardPile.Add(State.DrawPile.Pop());
+
+            _turnController = new TurnController(State, _rng);
+
+            RefreshAll();
+        }
+
+        // --- Low-level entry points (used internally and available for custom UI) ---
+
+        public bool OnDrawPressed()
+        {
+            bool wasDraw = State.Phase == TurnPhase.Draw;
+            if (!wasDraw) return false;
+            _turnController.ProcessDraw();
+            RefreshAll();
+            return true;
+        }
+
+        public bool OnMeld(Meld meld)
+        {
+            bool ok = _turnController.TryMeld(State.CurrentPlayer, meld);
+            if (ok) RefreshAll();
+            return ok;
+        }
+
+        public bool OnDiscard(Card card)
+        {
+            bool ok = _turnController.TryDiscard(State.CurrentPlayer, card);
+            if (ok) RefreshAll();
+            return ok;
+        }
+
+        public bool OnPickUpDiscardPile(Card firstMatch, Card secondMatch)
+        {
+            bool ok = _turnController.TryPickUpDiscardPile(State.CurrentPlayer, firstMatch, secondMatch);
+            if (ok) RefreshAll();
+            return ok;
+        }
+
+        // --- HUD button handlers (wire these to the Draw/Meld/Discard/PickUp buttons) ---
+
+        public void DrawButtonClicked()
+        {
+            if (OnDrawPressed()) ShowStatus("Drew 2 cards.");
+            else ShowStatus("Can't draw right now - not your Draw phase.", warning: true);
+        }
+
+        public void MeldSelectedButtonClicked()
+        {
+            if (_selectedCards.Count == 0)
+            {
+                ShowStatus("Select at least 3 cards of the same rank (plus optional wilds) to meld.", warning: true);
+                return;
+            }
+
+            Meld meld;
+            try
+            {
+                meld = new Meld(_selectedCards.ToList());
+            }
+            catch (System.Exception e)
+            {
+                ShowStatus($"Not a legal meld: {e.Message}", warning: true);
+                return;
+            }
+
+            if (OnMeld(meld))
+            {
+                ShowStatus($"Melded {meld.Cards.Count} cards ({meld.Type}).");
+                ClearSelection();
+            }
+            else
+            {
+                var local = State.Players[0];
+                if (State.CurrentPlayer != local || State.Phase != TurnPhase.Meld)
+                {
+                    ShowStatus("Can't meld right now - draw your 2 cards first.", warning: true);
+                }
+                else if (!local.HasInitialMeld && meld.PointTotal < local.MeldThreshold)
+                {
+                    ShowStatus($"That's only {meld.PointTotal} points - you need {local.MeldThreshold} for your initial meld.", warning: true);
+                }
+                else
+                {
+                    ShowStatus("Meld didn't meet this round's point threshold, or it isn't your Meld phase.", warning: true);
+                }
+            }
+        }
+
+        public void DiscardSelectedButtonClicked()
+        {
+            if (_selectedCards.Count != 1)
+            {
+                ShowStatus("Select exactly one card to discard.", warning: true);
+                return;
+            }
+
+            var local = State.Players[0];
+            var card = _selectedCards.First();
+            if (OnDiscard(card))
+            {
+                if (local.HandAndFootEmpty && !local.HasGoneOut)
+                {
+                    // Empty hand/foot alone doesn't end the round - per the house rules,
+                    // going out also needs a Clean, Dirty and Wild Canasta already melded.
+                    bool hasClean = local.Melds.Any(m => m.Type == MeldType.CleanCanasta);
+                    bool hasDirty = local.Melds.Any(m => m.Type == MeldType.DirtyCanasta);
+                    bool hasWild = local.Melds.Any(m => m.Type == MeldType.WildCanasta);
+                    var missing = new List<string>();
+                    if (!hasClean) missing.Add("a Clean Canasta");
+                    if (!hasDirty) missing.Add("a Dirty Canasta");
+                    if (!hasWild) missing.Add("a Wild Canasta");
+
+                    ShowStatus($"Hand and foot are empty, but you still need {string.Join(" and ", missing)} on the table to go out.", warning: true);
+                }
+                else
+                {
+                    ShowStatus("Discarded.");
+                }
+                ClearSelection();
+            }
+            else
+            {
+                ShowStatus("Can't discard that right now.", warning: true);
+            }
+        }
+
+        public void PickUpPileButtonClicked()
+        {
+            if (_selectedCards.Count != 2)
+            {
+                ShowStatus("Select the 2 matching natural cards in your hand to pick up the pile.", warning: true);
+                return;
+            }
+
+            var cards = _selectedCards.ToList();
+            if (OnPickUpDiscardPile(cards[0], cards[1]))
+            {
+                ShowStatus("Picked up the discard pile.");
+                ClearSelection();
+            }
+            else
+            {
+                ShowStatus("Can't pick up the pile - check you've melded already and both cards match the top discard's rank.", warning: true);
+            }
+        }
+
+        /// <summary>Selects (highlights) a legal meld combination in the local player's hand, if one exists.</summary>
+        public void HintButtonClicked()
+        {
+            var local = State.Players[0];
+            var hint = MeldFinder.FindAnyLegalMeld(local);
+
+            if (hint == null || hint.Count == 0)
+            {
+                ShowStatus("No meld available in your hand right now.", warning: true);
+                return;
+            }
+
+            _selectedCards.Clear();
+            foreach (var card in hint) _selectedCards.Add(card);
+
+            localHandView?.SyncSelectionHighlights(_selectedCards);
+            localFootView?.SyncSelectionHighlights(_selectedCards);
+            hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue));
+
+            ShowStatus($"Hint: select these {hint.Count} cards and press Meld Selected ({hint.Sum(c => c.PointValue)} pts).");
+        }
+
+        private const float StatusMessageLifetimeSeconds = 30f;
+
+        /// <summary>Shows a one-line message on the HUD's status line, and mirrors it to the Console.
+        /// The message clears itself after <see cref="StatusMessageLifetimeSeconds"/>.</summary>
+        private void ShowStatus(string message, bool warning = false)
+        {
+            if (warning) Debug.LogWarning(message);
+            else Debug.Log(message);
+            hud?.SetStatus(message);
+
+            CancelInvoke(nameof(ClearStatus));
+            Invoke(nameof(ClearStatus), StatusMessageLifetimeSeconds);
+        }
+
+        private void ClearStatus()
+        {
+            hud?.SetStatus(string.Empty);
+        }
+
+        // --- Selection state (drives button enablement / highlight; see CardView) ---
+
+        private void HandleLocalCardClicked(Card card)
+        {
+            if (!_selectedCards.Remove(card)) _selectedCards.Add(card);
+            localHandView?.SyncSelectionHighlights(_selectedCards);
+            localFootView?.SyncSelectionHighlights(_selectedCards);
+            hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue));
+        }
+
+        private void ClearSelection()
+        {
+            _selectedCards.Clear();
+            hud?.SetSelectedPoints(0);
+            // RefreshAll() (called by the On* method above) re-renders the hand/foot with
+            // fresh, unselected CardViews, so no explicit highlight sync is needed here.
+        }
+
+        private void RefreshAll()
+        {
+            if (State == null) return;
+
+            var local = State.Players[0];
+            localHandView?.Render(local.Hand);
+            localFootView?.Render(local);
+            localMeldArea?.Render(local.Melds);
+
+            int? opponentScore = null;
+            int? opponentMeldedCount = null;
+            if (State.Players.Count > 1)
+            {
+                var opponent = State.Players[1];
+                opponentHandView?.Render(opponent.Hand);
+                opponentMeldArea?.Render(opponent.Melds);
+                opponentScore = ScoringService.ScoreRound(opponent);
+                opponentMeldedCount = opponent.Melds.Sum(m => m.Cards.Count);
+            }
+
+            Card topDiscard = State.DiscardPile.Count > 0 ? State.DiscardPile[State.DiscardPile.Count - 1] : null;
+            discardPileView?.Render(topDiscard, State.DiscardFrozen);
+            drawPileView?.Render(State.DrawPile.Count);
+
+            int runningScore = ScoringService.ScoreRound(local);
+            bool isLocalTurn = State.CurrentPlayer == local;
+            bool canGoOut = local.HandAndFootEmpty; // TurnController re-checks canasta composition when discard is attempted
+            bool hintAvailable = isLocalTurn && State.Phase == TurnPhase.Meld
+                                  && MeldFinder.FindAnyLegalMeld(local) != null;
+            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, canGoOut, hintAvailable, State.Phase);
+
+            MaybeScheduleOpponentTurn(local);
+        }
+
+        // --- Opponent AI (2-player assumption, same as the rest of this class) -------
+
+        private void MaybeScheduleOpponentTurn(PlayerState local)
+        {
+            if (State.Phase == TurnPhase.RoundOver) return;
+            if (State.CurrentPlayer == local) return; // local player's turn - nothing to schedule
+            if (_aiTurnScheduled) return;
+
+            _aiTurnScheduled = true;
+            Invoke(nameof(PlayOpponentTurn), aiMoveDelaySeconds);
+        }
+
+        private void PlayOpponentTurn()
+        {
+            _aiTurnScheduled = false;
+            if (State == null || State.Phase == TurnPhase.RoundOver) return;
+            if (State.CurrentPlayer == State.Players[0]) return; // became local's turn some other way
+
+            SimpleOpponentAi.PlayTurn(State, _turnController);
+            ShowStatus("Opponent played their turn.");
+            RefreshAll();
+        }
+    }
+}

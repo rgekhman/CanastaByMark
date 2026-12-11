@@ -1,0 +1,79 @@
+using UnityEngine;
+using UnityEngine.UI;
+using Canasta.Core;
+
+namespace Canasta.UnityLayer
+{
+    /// <summary>Bottom-right HUD: meld threshold, running score, Go Out button, turn indicator.</summary>
+    public class HudController : MonoBehaviour
+    {
+        [SerializeField] private Text thresholdLabel;
+        [SerializeField] private Text scoreLabel;
+        [SerializeField] private Text turnIndicatorLabel;
+        [SerializeField] private Button goOutButton;
+        [SerializeField] private Button hintButton;
+        [SerializeField] private Button drawButton;
+        [SerializeField] private Button meldButton;
+        [SerializeField] private Button discardButton;
+        [SerializeField] private Button pickUpButton;
+        [SerializeField] private Text statusLabel;
+        [SerializeField] private Text selectedPointsLabel;
+
+        // Matches the plain button color from CanastaSceneBuilder.AddButton, so the
+        // Hint button blends in with the rest when there's nothing to hint at.
+        private static readonly Color HintIdleColor = new Color(0.2f, 0.45f, 0.3f);
+        private static readonly Color HintAvailableColor = new Color(0.85f, 0.65f, 0.1f);
+
+        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool canGoOut, bool hintAvailable, TurnPhase phase)
+        {
+            if (thresholdLabel != null)
+            {
+                thresholdLabel.text = player.HasInitialMeld
+                    ? "Initial meld made"
+                    : $"Need {player.MeldThreshold} to meld";
+            }
+
+            if (scoreLabel != null)
+            {
+                int localMeldedCount = 0;
+                foreach (var meld in player.Melds) localMeldedCount += meld.Cards.Count;
+
+                scoreLabel.text = opponentScore.HasValue
+                    ? $"You: {runningScore} ({localMeldedCount} melded)   Opp: {opponentScore.Value} ({opponentMeldedCount ?? 0} melded)"
+                    : $"Score: {runningScore} ({localMeldedCount} melded)";
+            }
+            if (turnIndicatorLabel != null) turnIndicatorLabel.text = isPlayerTurn ? "Your turn" : "Waiting...";
+            if (goOutButton != null) goOutButton.interactable = canGoOut;
+
+            // Gate each action button to the phase it's actually legal in, so a click
+            // out of turn/phase can't reach GameManager and produce a confusing
+            // "didn't meet threshold, or isn't your Meld phase" message in cases where
+            // the real reason was simply "wrong phase" (e.g. clicking Meld before Draw).
+            bool drawPhase = isPlayerTurn && phase == TurnPhase.Draw;
+            bool meldPhase = isPlayerTurn && phase == TurnPhase.Meld;
+            if (drawButton != null) drawButton.interactable = drawPhase;
+            if (pickUpButton != null) pickUpButton.interactable = drawPhase;
+            if (meldButton != null) meldButton.interactable = meldPhase;
+            if (discardButton != null) discardButton.interactable = drawPhase || meldPhase;
+
+            if (hintButton != null)
+            {
+                hintButton.interactable = hintAvailable;
+                var image = hintButton.GetComponent<Image>();
+                if (image != null) image.color = hintAvailable ? HintAvailableColor : HintIdleColor;
+            }
+        }
+
+        /// <summary>Shows a one-line game message (illegal move, result of an action, etc.) at the bottom of the HUD.</summary>
+        public void SetStatus(string message)
+        {
+            if (statusLabel != null) statusLabel.text = message;
+        }
+
+        /// <summary>Shows the combined point value of whatever hand/foot cards are currently selected.</summary>
+        public void SetSelectedPoints(int points)
+        {
+            if (selectedPointsLabel != null) selectedPointsLabel.text = $"Meld points selected: {points}";
+        }
+    }
+}
