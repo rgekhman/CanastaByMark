@@ -9,7 +9,12 @@ namespace Canasta.Core
     /// </summary>
     public static class GameRules
     {
+        // The source rules doc just lists these five numbers with no attached rule for
+        // which one applies when - confirmed with Mark there's no score-bracket (or
+        // other) mechanism behind them. So every player uses a single flat value,
+        // every game, rather than picking amongst the five.
         public static readonly int[] MeldThresholds = { 50, 90, 120, 150, 180 };
+        public const int InitialMeldThreshold = 50;
 
         public const int CleanCanastaBonus = 500;
         public const int DirtyCanastaBonus = 300;

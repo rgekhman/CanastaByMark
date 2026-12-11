@@ -83,7 +83,7 @@ namespace Canasta.UnityLayer
             {
                 var player = new PlayerState
                 {
-                    MeldThreshold = GameRules.MeldThresholds[_rng.Next(GameRules.MeldThresholds.Length)]
+                    MeldThreshold = GameRules.InitialMeldThreshold
                 };
                 State.Players.Add(player);
             }
@@ -270,7 +270,7 @@ namespace Canasta.UnityLayer
             ShowStatus($"Hint: select these {hint.Count} cards and press Meld Selected ({hint.Sum(c => c.PointValue)} pts).");
         }
 
-        private const float StatusMessageLifetimeSeconds = 30f;
+        private const float StatusMessageLifetimeSeconds = 10f;
 
         /// <summary>Shows a one-line message on the HUD's status line, and mirrors it to the Console.
         /// The message clears itself after <see cref="StatusMessageLifetimeSeconds"/>.</summary>

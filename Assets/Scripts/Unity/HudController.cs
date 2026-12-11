@@ -17,6 +17,7 @@ namespace Canasta.UnityLayer
         [SerializeField] private Button discardButton;
         [SerializeField] private Button pickUpButton;
         [SerializeField] private Text statusLabel;
+        [SerializeField] private GameObject statusBackground;
         [SerializeField] private Text selectedPointsLabel;
 
         // Matches the plain button color from CanastaSceneBuilder.AddButton, so the
@@ -68,6 +69,10 @@ namespace Canasta.UnityLayer
         public void SetStatus(string message)
         {
             if (statusLabel != null) statusLabel.text = message;
+            // The status strip (and its green background) is only shown while there's
+            // an actual message - GameManager clears it back to "" after 15s, which
+            // hides the strip entirely instead of leaving an empty green bar up.
+            if (statusBackground != null) statusBackground.SetActive(!string.IsNullOrEmpty(message));
         }
 
         /// <summary>Shows the combined point value of whatever hand/foot cards are currently selected.</summary>

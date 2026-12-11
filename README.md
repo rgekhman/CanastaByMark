@@ -106,9 +106,13 @@ and run it locally before trusting it.
   threshold?
 - Does discarding onto a frozen pile keep it frozen until picked up (assumed: yes),
   or does freezing only apply to the single discard that caused it?
+- Which of `GameRules.MeldThresholds` (50/90/120/150/180) applies to a given
+  player/game? The source doc just lists the five numbers with no mechanism
+  attached. **Resolved**: flat 50 for every player, every game
+  (`GameRules.InitialMeldThreshold`) - not score-bracketed, not random.
 
-`TurnController`/`MeldValidator` took the first, listed assumption for each. Adjust
-if that's not what you intended.
+`TurnController`/`MeldValidator` took the first, listed assumption for each of the
+unresolved ones. Adjust if that's not what you intended.
 
 ## Known gaps / next steps
 

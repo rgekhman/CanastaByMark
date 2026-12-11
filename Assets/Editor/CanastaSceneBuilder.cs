@@ -29,6 +29,11 @@ namespace Canasta.EditorTools
         private const string CardViewPrefabPath = PrefabFolder + "/CardView.prefab";
         private const string MeldGroupPrefabPath = PrefabFolder + "/MeldGroupView.prefab";
 
+        // Shipped art asset (not procedurally generated like the rounded-rect sprites
+        // below) - the "Canasta by Mark" logo, used both on the About page and as the
+        // startup splash screen.
+        private const string SplashLogoPath = "Assets/Generated/SplashLogo.png";
+
         [MenuItem("Canasta/Build Scene")]
         public static void BuildScene()
         {
@@ -99,7 +104,8 @@ namespace Canasta.EditorTools
             var hud = BuildHud(canvas.transform, topInfoBar.threshold, topInfoBar.score, topInfoBar.turn);
 
             var hudSo = new SerializedObject(hud);
-            hudSo.FindProperty("statusLabel").objectReferenceValue = statusBar;
+            hudSo.FindProperty("statusLabel").objectReferenceValue = statusBar.label;
+            hudSo.FindProperty("statusBackground").objectReferenceValue = statusBar.background;
             hudSo.FindProperty("selectedPointsLabel").objectReferenceValue = topInfoBar.selectedPoints;
             hudSo.ApplyModifiedPropertiesWithoutUndo();
 
@@ -135,6 +141,11 @@ namespace Canasta.EditorTools
             aboutSo.ApplyModifiedPropertiesWithoutUndo();
             BindButton(hud.transform, "AboutButton", aboutController.AboutButtonClicked);
             BindButton(aboutPanel.transform, "Inner/ButtonRow/CloseAboutButton", aboutController.CloseClicked);
+
+            // Built last so it's the topmost sibling under the canvas and covers
+            // absolutely everything (menus, dialogs, the lot) the instant the game
+            // starts, then hides itself after a couple of seconds.
+            BuildSplashScreen(canvas.transform);
 
             Selection.activeGameObject = canvas.gameObject;
             Debug.Log("Canasta scene built. Press Play to deal a hand - select cards, then use the HUD buttons " +
@@ -513,21 +524,42 @@ namespace Canasta.EditorTools
         /// A single centered line directly under the local hand, for GameManager's
         /// ShowStatus() messages ("Drew 2 cards.", "Select exactly one card to discard.", etc).
         /// </summary>
-        private static Text BuildStatusBar(Transform parent)
+        private static (GameObject background, Text label) BuildStatusBar(Transform parent)
         {
             // Top-anchored, sitting just below the TopInfoBar (which is anchored at
             // (0,-8) with height 44, so its bottom edge is 52px down from the top).
+            // Taller than before (44 instead of 32) to fit the larger status text.
             var rect = CreateAnchored("StatusBar", parent, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(0, -56), new Vector2(0, 32));
+                new Vector2(0.5f, 1f), new Vector2(0, -56), new Vector2(0, 44));
 
-            var text = rect.gameObject.AddComponent<Text>();
+            // Same translucent-black background as the top info bar (score/threshold/
+            // turn), so the status strip matches it instead of standing out in green.
+            var background = rect.gameObject.AddComponent<Image>();
+            background.color = new Color(0, 0, 0, 0.35f);
+
+            // Image and Text are both Graphic components, so they can't live on the
+            // same GameObject (Unity throws "A GameObject can only contain one
+            // 'Graphic' component") - the label needs its own stretched child instead
+            // of sitting directly on the background panel's GameObject.
+            var textGo = new GameObject("StatusText", typeof(RectTransform), typeof(Text));
+            textGo.transform.SetParent(rect, false);
+            StretchFull((RectTransform)textGo.transform);
+            var text = textGo.GetComponent<Text>();
             text.alignment = TextAnchor.MiddleCenter;
-            text.color = new Color(1f, 0.92f, 0.6f);
-            text.fontStyle = FontStyle.Italic;
+            text.color = new Color(1f, 0.92f, 0.3f);
+            text.fontStyle = FontStyle.Bold;
+            // Same base size and Best Fit range as the top info bar's score label.
             text.fontSize = 18;
             text.font = GetDefaultFont();
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 8;
+            text.resizeTextMaxSize = 18;
 
-            return text;
+            // Hidden until there's an actual message - HudController toggles this back
+            // on/off as status messages come and go (and auto-clear after 15s).
+            rect.gameObject.SetActive(false);
+
+            return (rect.gameObject, text);
         }
 
         private static DrawPileView BuildDrawPile(Transform parent)
@@ -802,7 +834,7 @@ namespace Canasta.EditorTools
         /// </summary>
         private static GameObject BuildAboutPanel(Transform parent)
         {
-            var (inner, title) = BuildDialogWindow(parent, "AboutPanel", new Vector2(420, 230), "Canasta by Mark");
+            var (inner, title) = BuildDialogWindow(parent, "AboutPanel", new Vector2(420, 300), "Canasta by Mark");
             title.fontSize = 22;
 
             var body = AddLabel(inner, "AboutBody", "A hand-built 2-player Canasta game.");
@@ -810,7 +842,21 @@ namespace Canasta.EditorTools
             body.fontStyle = FontStyle.Normal;
             body.fontSize = 14;
             body.horizontalOverflow = HorizontalWrapMode.Wrap;
-            body.GetComponent<LayoutElement>().preferredHeight = 60;
+            body.GetComponent<LayoutElement>().preferredHeight = 30;
+
+            var copyright = AddLabel(inner, "AboutCopyright", "Copyright Pusha Inc 2026");
+            copyright.alignment = TextAnchor.MiddleCenter;
+            copyright.fontStyle = FontStyle.Normal;
+            copyright.fontSize = 12;
+            copyright.color = new Color(1f, 1f, 1f, 0.7f);
+            copyright.GetComponent<LayoutElement>().preferredHeight = 18;
+
+            var contact = AddLabel(inner, "AboutContact", "rgekhman@outlook.com");
+            contact.alignment = TextAnchor.MiddleCenter;
+            contact.fontStyle = FontStyle.Normal;
+            contact.fontSize = 12;
+            contact.color = new Color(1f, 1f, 1f, 0.7f);
+            contact.GetComponent<LayoutElement>().preferredHeight = 18;
 
             // Same footprint as the HUD's own buttons - see the matching comment in
             // BuildConfirmDialog above.
@@ -830,6 +876,35 @@ namespace Canasta.EditorTools
             var panelGo = inner.parent.gameObject;
             panelGo.SetActive(false);
             return panelGo;
+        }
+
+        /// <summary>
+        /// Full-screen black backdrop with the logo centered on top, shown the instant
+        /// the game starts and hidden again after a couple of seconds by
+        /// SplashScreenController. Left active (not SetActive(false)) since it needs to
+        /// be the very first thing visible - the controller is what hides it later.
+        /// </summary>
+        private static void BuildSplashScreen(Transform parent)
+        {
+            // Small bordered overlay window (same frame style as the confirm/about
+            // dialogs) rather than a full-screen cover, so the game table is still
+            // visible around the edges while it's up.
+            var outer = CreateAnchored("SplashScreen", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(280, 360));
+            outer.gameObject.AddComponent<Image>().color = DialogBorderColor;
+
+            var inner = CreateAnchored("Inner", outer, Vector2.zero, Vector2.one,
+                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-6, -6));
+            inner.gameObject.AddComponent<Image>().color = DialogPanelColor;
+
+            var logoSprite = AssetDatabase.LoadAssetAtPath<Sprite>(SplashLogoPath);
+            var logoRect = CreateAnchored("Logo", inner, Vector2.zero, Vector2.one,
+                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-16, -16));
+            var logoImage = logoRect.gameObject.AddComponent<Image>();
+            logoImage.sprite = logoSprite;
+            logoImage.preserveAspect = true;
+
+            outer.gameObject.AddComponent<SplashScreenController>();
         }
 
         private static void BindButton(Transform root, string childName, UnityEngine.Events.UnityAction action)
