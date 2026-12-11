@@ -118,10 +118,23 @@ namespace Canasta.EditorTools
 
             WireHudButtons(hud, gm);
 
-            var menuBar = BuildMenuBar(canvas.transform);
-            var menuBarSo = new SerializedObject(menuBar);
-            menuBarSo.FindProperty("gameManager").objectReferenceValue = gm;
-            menuBarSo.ApplyModifiedPropertiesWithoutUndo();
+            var confirmPanel = BuildConfirmDialog(canvas.transform);
+            var newGameController = hud.gameObject.AddComponent<NewGameConfirmController>();
+            var newGameSo = new SerializedObject(newGameController);
+            newGameSo.FindProperty("confirmPanel").objectReferenceValue = confirmPanel;
+            newGameSo.FindProperty("gameManager").objectReferenceValue = gm;
+            newGameSo.ApplyModifiedPropertiesWithoutUndo();
+            BindButton(hud.transform, "NewGameButton", newGameController.NewGameButtonClicked);
+            BindButton(confirmPanel.transform, "Inner/ButtonRow/YesButton", newGameController.YesClicked);
+            BindButton(confirmPanel.transform, "Inner/ButtonRow/NoButton", newGameController.NoClicked);
+
+            var aboutPanel = BuildAboutPanel(canvas.transform);
+            var aboutController = hud.gameObject.AddComponent<AboutPanelController>();
+            var aboutSo = new SerializedObject(aboutController);
+            aboutSo.FindProperty("aboutPanel").objectReferenceValue = aboutPanel;
+            aboutSo.ApplyModifiedPropertiesWithoutUndo();
+            BindButton(hud.transform, "AboutButton", aboutController.AboutButtonClicked);
+            BindButton(aboutPanel.transform, "Inner/ButtonRow/CloseAboutButton", aboutController.CloseClicked);
 
             Selection.activeGameObject = canvas.gameObject;
             Debug.Log("Canasta scene built. Press Play to deal a hand - select cards, then use the HUD buttons " +
@@ -401,11 +414,11 @@ namespace Canasta.EditorTools
         /// </summary>
         private static (MeldAreaView opponent, MeldAreaView local) BuildMeldColumn(Transform parent, MeldGroupView meldGroupPrefab)
         {
-            // Inset off the top so the "Opponent's melds" header clears the MenuBar,
-            // TopInfoBar and StatusBar stacked above it (together they occupy roughly
-            // the top 124px of the 900-tall canvas) instead of overlapping them.
+            // Inset off the top so the "Opponent's melds" header clears the TopInfoBar
+            // and StatusBar stacked above it (together they occupy roughly the top 88px
+            // of the 900-tall canvas) instead of overlapping them.
             var column = CreateAnchored("MeldColumn", parent, new Vector2(0f, 0f), new Vector2(0f, 1f),
-                new Vector2(0f, 0.5f), new Vector2(16, -70), new Vector2(240, -140));
+                new Vector2(0f, 0.5f), new Vector2(16, -50), new Vector2(240, -100));
 
             var panelImage = column.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.2f);
@@ -502,10 +515,10 @@ namespace Canasta.EditorTools
         /// </summary>
         private static Text BuildStatusBar(Transform parent)
         {
-            // Top-anchored, sitting just below the TopInfoBar (which is now anchored at
-            // (0,-44) with height 44, so its bottom edge is 88px down from the top).
+            // Top-anchored, sitting just below the TopInfoBar (which is anchored at
+            // (0,-8) with height 44, so its bottom edge is 52px down from the top).
             var rect = CreateAnchored("StatusBar", parent, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(0, -92), new Vector2(0, 32));
+                new Vector2(0.5f, 1f), new Vector2(0, -56), new Vector2(0, 32));
 
             var text = rect.gameObject.AddComponent<Text>();
             text.alignment = TextAnchor.MiddleCenter;
@@ -589,9 +602,8 @@ namespace Canasta.EditorTools
         /// </summary>
         private static (Text threshold, Text score, Text turn, Text selectedPoints) BuildTopInfoBar(Transform parent)
         {
-            // Dropped from -8 to -44 to leave room for the 32px MenuBar above it.
             var rect = CreateAnchored("TopInfoBar", parent, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(0, -44), new Vector2(0, 44));
+                new Vector2(0.5f, 1f), new Vector2(0, -8), new Vector2(0, 44));
 
             var panelImage = rect.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.35f);
@@ -624,156 +636,6 @@ namespace Canasta.EditorTools
             return (threshold, score, turn, selectedPoints);
         }
 
-        /// <summary>
-        /// Thin File/About bar pinned to the very top of the screen. File opens a
-        /// small dropdown (New Game, Quit); About opens a centered info panel. Built
-        /// last (so it, and its popups, render above every other element) and wired
-        /// to a GameManager reference afterwards once one exists.
-        /// </summary>
-        // Classic flat colors, à la Windows 95/2000-era menus - light gray bar/panel,
-        // black text, no rounding, a thin border on the dropdown, light-blue highlight
-        // on hover. Distinct from the game's own green/rounded button styling below.
-        private static readonly Color ClassicMenuBarColor = new Color(0.90f, 0.90f, 0.90f, 1f);
-        private static readonly Color ClassicMenuPanelColor = new Color(0.96f, 0.96f, 0.96f, 1f);
-        private static readonly Color ClassicMenuBorderColor = new Color(0.45f, 0.45f, 0.45f, 1f);
-        private static readonly Color ClassicMenuHighlight = new Color(0.16f, 0.38f, 0.78f, 1f);
-
-        private static MenuBarController BuildMenuBar(Transform parent)
-        {
-            var bar = CreateAnchored("MenuBar", parent, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(0, 0), new Vector2(0, 32));
-
-            var barImage = bar.gameObject.AddComponent<Image>();
-            barImage.color = ClassicMenuBarColor;
-
-            // Thin 1px separator along the bottom edge of the bar.
-            var barBorder = CreateAnchored("BottomBorder", bar, new Vector2(0f, 0f), new Vector2(1f, 0f),
-                new Vector2(0.5f, 0f), Vector2.zero, new Vector2(0, 1));
-            barBorder.gameObject.AddComponent<Image>().color = ClassicMenuBorderColor;
-
-            var hlg = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(4, 4, 0, 0);
-            hlg.spacing = 0;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = true;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-
-            var fileButton = AddMenuItem(bar, "FileButton", "File", 56);
-            var aboutButton = AddMenuItem(bar, "AboutButton", "About", 56);
-
-            // Dropdown anchored under the File button - flat panel, thin border, items
-            // left-aligned with a hover highlight instead of the game's rounded buttons.
-            var dropdown = CreateAnchored("FileDropdown", bar, new Vector2(0f, 0f), new Vector2(0f, 0f),
-                new Vector2(0f, 1f), new Vector2(4, -1), new Vector2(150, 0));
-            var dropdownImage = dropdown.gameObject.AddComponent<Image>();
-            dropdownImage.color = ClassicMenuBorderColor;
-            var dropdownLayout = dropdown.gameObject.AddComponent<VerticalLayoutGroup>();
-            dropdownLayout.padding = new RectOffset(1, 1, 1, 1);
-            dropdownLayout.spacing = 1;
-            dropdownLayout.childControlWidth = true;
-            dropdownLayout.childControlHeight = true;
-            dropdownLayout.childForceExpandWidth = true;
-            dropdownLayout.childForceExpandHeight = false;
-            var dropdownFitter = dropdown.gameObject.AddComponent<ContentSizeFitter>();
-            dropdownFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-            AddMenuItem(dropdown, "NewGameButton", "New Game", 0, ClassicMenuPanelColor);
-            AddMenuItem(dropdown, "QuitButton", "Quit", 0, ClassicMenuPanelColor);
-            dropdown.gameObject.SetActive(false);
-
-            // Small centered modal, hidden until "About" is clicked - same flat style.
-            var about = CreateAnchored("AboutPanel", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(382, 182));
-            about.gameObject.AddComponent<Image>().color = ClassicMenuBorderColor;
-            var aboutInner = CreateAnchored("Inner", about, Vector2.zero, Vector2.one,
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-2, -2));
-            aboutInner.gameObject.AddComponent<Image>().color = ClassicMenuPanelColor;
-            var aboutLayout = aboutInner.gameObject.AddComponent<VerticalLayoutGroup>();
-            aboutLayout.padding = new RectOffset(16, 16, 16, 16);
-            aboutLayout.spacing = 10;
-            aboutLayout.childAlignment = TextAnchor.MiddleCenter;
-            aboutLayout.childControlWidth = true;
-            aboutLayout.childControlHeight = false;
-            aboutLayout.childForceExpandWidth = true;
-            aboutLayout.childForceExpandHeight = false;
-
-            var titleLabel = AddLabel(aboutInner, "AboutTitle", "Canasta by Mark");
-            titleLabel.fontSize = 22;
-            titleLabel.color = Color.black;
-            titleLabel.alignment = TextAnchor.MiddleCenter;
-            var bodyLabel = AddLabel(aboutInner, "AboutBody", "A hand-built 2-player Canasta game.");
-            bodyLabel.fontStyle = FontStyle.Normal;
-            bodyLabel.fontSize = 14;
-            bodyLabel.color = Color.black;
-            bodyLabel.alignment = TextAnchor.MiddleCenter;
-            var closeButton = AddMenuItem(aboutInner, "CloseAboutButton", "Close", 100, ClassicMenuPanelColor);
-            closeButton.GetComponent<LayoutElement>().flexibleWidth = 0;
-            about.gameObject.SetActive(false);
-
-            var menuBar = bar.gameObject.AddComponent<MenuBarController>();
-            var so = new SerializedObject(menuBar);
-            so.FindProperty("fileDropdownPanel").objectReferenceValue = dropdown.gameObject;
-            so.FindProperty("aboutPanel").objectReferenceValue = about.gameObject;
-            // gameManager is wired separately in BuildScene(), once a GameManager exists.
-            so.ApplyModifiedPropertiesWithoutUndo();
-
-            BindButton(bar, "FileButton", menuBar.FileButtonClicked);
-            BindButton(bar, "AboutButton", menuBar.AboutButtonClicked);
-            BindButton(dropdown, "NewGameButton", menuBar.NewGameClicked);
-            BindButton(dropdown, "QuitButton", menuBar.QuitClicked);
-            BindButton(aboutInner, "CloseAboutButton", menuBar.CloseAboutClicked);
-
-            return menuBar;
-        }
-
-        /// <summary>
-        /// A flat, text-only clickable menu item (no rounded sprite, no bold) with a
-        /// solid-color hover/press highlight - used for the File/About bar and its
-        /// dropdown, as opposed to AddButton's green rounded game buttons.
-        /// </summary>
-        private static Button AddMenuItem(Transform parent, string name, string label, float preferredWidth,
-            Color? normalColor = null)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
-            go.transform.SetParent(parent, false);
-
-            // Opaque (matching the bar's own background when no color is given), not
-            // transparent - Unity's Button color tinting multiplies the Image's own
-            // color, so a transparent (alpha 0) base would make the hover highlight
-            // invisible too.
-            var image = go.GetComponent<Image>();
-            image.color = normalColor ?? ClassicMenuBarColor;
-
-            var layoutElement = go.GetComponent<LayoutElement>();
-            if (preferredWidth > 0) layoutElement.preferredWidth = preferredWidth;
-            layoutElement.preferredHeight = 24;
-
-            var button = go.GetComponent<Button>();
-            var colors = button.colors;
-            colors.normalColor = Color.white;
-            colors.highlightedColor = ClassicMenuHighlight;
-            colors.pressedColor = ClassicMenuHighlight;
-            colors.selectedColor = Color.white;
-            button.colors = colors;
-
-            var textGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            textGo.transform.SetParent(go.transform, false);
-            StretchFull((RectTransform)textGo.transform);
-            var textRect = (RectTransform)textGo.transform;
-            textRect.offsetMin = new Vector2(10, 0);
-            textRect.offsetMax = new Vector2(-10, 0);
-            var text = textGo.GetComponent<Text>();
-            text.text = label;
-            text.alignment = TextAnchor.MiddleLeft;
-            text.color = Color.black;
-            text.font = GetDefaultFont();
-            text.fontStyle = FontStyle.Normal;
-            text.fontSize = 13;
-            text.raycastTarget = false;
-
-            return button;
-        }
-
         private static HudController BuildHud(Transform parent, Text threshold, Text score, Text turn)
         {
             // Button panel only now (the threshold/score/turn labels live in the top
@@ -802,12 +664,14 @@ namespace Canasta.EditorTools
             var fitter = rect.gameObject.AddComponent<ContentSizeFitter>();
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
+            var newGameButton = AddButton(rect, "NewGameButton", "New Game");
             var goOutButton = AddButton(rect, "GoOutButton", "Go Out");
             var drawButton = AddButton(rect, "DrawButton", "Draw");
             var meldButton = AddButton(rect, "MeldSelectedButton", "Meld Selected");
             var discardButton = AddButton(rect, "DiscardSelectedButton", "Discard Selected");
             var pickUpButton = AddButton(rect, "PickUpPileButton", "Pick Up Pile");
             var hintButton = AddButton(rect, "HintButton", "Hint");
+            var aboutButton = AddButton(rect, "AboutButton", "About");
 
             var hud = rect.gameObject.AddComponent<HudController>();
             var so = new SerializedObject(hud);
@@ -843,6 +707,129 @@ namespace Canasta.EditorTools
             BindButton(root, "DiscardSelectedButton", gm.DiscardSelectedButtonClicked);
             BindButton(root, "PickUpPileButton", gm.PickUpPileButtonClicked);
             BindButton(root, "HintButton", gm.HintButtonClicked);
+        }
+
+        // Shared "window dialog" look for the confirm and about popups: a lighter
+        // outer panel acts as a border, with a near-opaque inset panel on top of it,
+        // big enough to fully cover the draw/discard piles behind it (they span
+        // roughly +-162px from screen center) instead of letting them peek out at
+        // the edges like a too-small popup would.
+        private static readonly Color DialogBorderColor = new Color(0.55f, 0.65f, 0.58f, 1f);
+        private static readonly Color DialogPanelColor = new Color(0.07f, 0.09f, 0.08f, 0.98f);
+
+        /// <summary>
+        /// Builds the bordered window frame shared by the confirm and about popups:
+        /// an outer border-colored panel, a 3px-inset dark panel on top of it with a
+        /// VerticalLayoutGroup ready for content, and a bold title label already added
+        /// as its first child. childControlHeight is true here (unlike the single-flat-
+        /// panel approach tried first), so every child's own LayoutElement.preferredHeight
+        /// actually takes effect instead of children falling back to a default 100x100
+        /// RectTransform size - that defaulting is what made the Yes/No buttons balloon
+        /// into oversized squares before.
+        /// </summary>
+        private static (RectTransform inner, Text title) BuildDialogWindow(Transform parent, string name,
+            Vector2 size, string titleText)
+        {
+            var outer = CreateAnchored(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), Vector2.zero, size);
+            outer.gameObject.AddComponent<Image>().color = DialogBorderColor;
+
+            var inner = CreateAnchored("Inner", outer, Vector2.zero, Vector2.one,
+                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-6, -6));
+            inner.gameObject.AddComponent<Image>().color = DialogPanelColor;
+
+            var layout = inner.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(24, 24, 20, 20);
+            layout.spacing = 14;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            var title = AddLabel(inner, "Title", titleText);
+            title.alignment = TextAnchor.MiddleCenter;
+            title.fontSize = 20;
+            title.GetComponent<LayoutElement>().preferredHeight = 26;
+
+            return (inner, title);
+        }
+
+        /// <summary>
+        /// Centered "New Game / Are you sure?" popup with Yes/No, hidden until the
+        /// HUD's New Game button is clicked. Parented to the canvas (not the HUD panel)
+        /// so it floats centered over everything instead of being squeezed into the
+        /// HUD's own vertical layout.
+        /// </summary>
+        private static GameObject BuildConfirmDialog(Transform parent)
+        {
+            var (inner, _) = BuildDialogWindow(parent, "NewGameConfirmPanel", new Vector2(420, 230), "New Game");
+
+            var label = AddLabel(inner, "Message", "Are you sure? Your current progress will be lost.");
+            label.alignment = TextAnchor.MiddleCenter;
+            label.fontStyle = FontStyle.Normal;
+            label.fontSize = 16;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.GetComponent<LayoutElement>().preferredHeight = 60;
+
+            // Same footprint as the HUD's own buttons (e.g. Hint, About) rather than
+            // stretched to fill the dialog's full width - childForceExpandWidth is off
+            // here so each button keeps its own preferredWidth instead.
+            var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
+            buttonRow.transform.SetParent(inner, false);
+            buttonRow.GetComponent<LayoutElement>().preferredHeight = 32;
+            var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 20;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = true;
+
+            var yes = AddButton(buttonRow.transform, "YesButton", "Yes");
+            yes.GetComponent<LayoutElement>().preferredWidth = 136;
+            var no = AddButton(buttonRow.transform, "NoButton", "No");
+            no.GetComponent<LayoutElement>().preferredWidth = 136;
+
+            var panelGo = inner.parent.gameObject;
+            panelGo.SetActive(false);
+            return panelGo;
+        }
+
+        /// <summary>
+        /// Centered About popup, hidden until the HUD's About button is clicked.
+        /// Parented to the canvas for the same reason as the confirm dialog above.
+        /// </summary>
+        private static GameObject BuildAboutPanel(Transform parent)
+        {
+            var (inner, title) = BuildDialogWindow(parent, "AboutPanel", new Vector2(420, 230), "Canasta by Mark");
+            title.fontSize = 22;
+
+            var body = AddLabel(inner, "AboutBody", "A hand-built 2-player Canasta game.");
+            body.alignment = TextAnchor.MiddleCenter;
+            body.fontStyle = FontStyle.Normal;
+            body.fontSize = 14;
+            body.horizontalOverflow = HorizontalWrapMode.Wrap;
+            body.GetComponent<LayoutElement>().preferredHeight = 60;
+
+            // Same footprint as the HUD's own buttons - see the matching comment in
+            // BuildConfirmDialog above.
+            var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
+            buttonRow.transform.SetParent(inner, false);
+            buttonRow.GetComponent<LayoutElement>().preferredHeight = 32;
+            var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = true;
+
+            var close = AddButton(buttonRow.transform, "CloseAboutButton", "Close");
+            close.GetComponent<LayoutElement>().preferredWidth = 136;
+
+            var panelGo = inner.parent.gameObject;
+            panelGo.SetActive(false);
+            return panelGo;
         }
 
         private static void BindButton(Transform root, string childName, UnityEngine.Events.UnityAction action)
