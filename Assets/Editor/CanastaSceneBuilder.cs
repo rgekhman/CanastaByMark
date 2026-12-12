@@ -222,10 +222,11 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var aboutPanel = BuildAboutPanel(canvas.transform);
             var aboutController = hud.gameObject.AddComponent<AboutPanelController>();
             var aboutSo = new SerializedObject(aboutController);
-            aboutSo.FindProperty("aboutPanel").objectReferenceValue = aboutPanel;
+            aboutSo.FindProperty("aboutPanel").objectReferenceValue = aboutPanel.panelGo;
+            aboutSo.FindProperty("versionLabel").objectReferenceValue = aboutPanel.versionLabel;
             aboutSo.ApplyModifiedPropertiesWithoutUndo();
             BindButton(hud.transform, "AboutButton", aboutController.AboutButtonClicked);
-            BindButton(aboutPanel.transform, "Inner/ButtonRow/CloseAboutButton", aboutController.CloseClicked);
+            BindButton(aboutPanel.panelGo.transform, "Inner/ButtonRow/CloseAboutButton", aboutController.CloseClicked);
 
             var rulesPanel = BuildRulesDialog(canvas.transform);
             var rulesController = hud.gameObject.AddComponent<RulesPanelController>();
@@ -425,11 +426,16 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var vlg = root.GetComponent<VerticalLayoutGroup>();
             vlg.childAlignment = TextAnchor.UpperCenter;
             vlg.spacing = 4;
-            vlg.childForceExpandWidth = false;
+            // Stretched to the full row width (set by the outer Content layout - see
+            // BuildMeldsDialog), so Badge/CardRow below can center within it; only
+            // height still comes from the fitter, since that still varies per meld
+            // (a badge-less basic meld vs. a canasta with its badge line).
+            vlg.childControlWidth = true;
+            vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
             var fitter = root.GetComponent<ContentSizeFitter>();
-            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var badgeGo = new GameObject("Badge", typeof(RectTransform), typeof(Text), typeof(LayoutElement));
@@ -445,10 +451,20 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var rowGo = new GameObject("CardRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             rowGo.transform.SetParent(root.transform, false);
             var hlg = rowGo.GetComponent<HorizontalLayoutGroup>();
-            hlg.spacing = -40; // overlap the fanned cards so a canasta's 7 cards still fit
+            // Real gaps between cards, not an overlapping fan - only possible without
+            // overflowing the dialog's width because MeldGroupView now shrinks each
+            // instantiated card to CardSizeInMeldRow (64 wide) instead of the standard
+            // 96; even a full 7-card canasta (7*64 + 6*10 = 508px) comfortably fits
+            // the ~572px content width.
+            hlg.spacing = 10;
+            // CardRow itself is stretched to the meld group's full (row-wide) width by
+            // vlg above; centering the cards within that width (rather than the
+            // default UpperLeft) is what actually makes a meld's cards appear centered
+            // in the dialog instead of hugging its left edge.
+            hlg.childAlignment = TextAnchor.MiddleCenter;
             hlg.childForceExpandWidth = false;
             hlg.childForceExpandHeight = false;
-            rowGo.GetComponent<LayoutElement>().preferredHeight = 118;
+            rowGo.GetComponent<LayoutElement>().preferredHeight = 90;
 
             var meldGroupView = root.AddComponent<MeldGroupView>();
             var so = new SerializedObject(meldGroupView);
@@ -615,12 +631,17 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             contentLayout.padding = new RectOffset(10, 10, 10, 10);
             contentLayout.spacing = 10;
             contentLayout.childAlignment = TextAnchor.UpperCenter;
-            // Each meld group box has its own ContentSizeFitter sizing it to its cards
-            // (3 to 7, overlapped) - leave width/height alone here and just stack them,
-            // rather than fighting that fitter by forcing a size from this group too.
-            contentLayout.childControlWidth = false;
+            // Each meld group row is stretched to the full Content width (rather than
+            // left to size itself via its own ContentSizeFitter and rely on alignment
+            // to center the resulting box) and centers its own cards within that width
+            // via its CardRow's HorizontalLayoutGroup - see BuildMeldGroupPrefab. That
+            // sidesteps a ContentSizeFitter-timing dependency: relying on this outer
+            // group's alignment to center a child whose width isn't resolved yet at
+            // the moment this layout runs produced left-hugging rows instead of
+            // centered ones.
+            contentLayout.childControlWidth = true;
             contentLayout.childControlHeight = false;
-            contentLayout.childForceExpandWidth = false;
+            contentLayout.childForceExpandWidth = true;
             contentLayout.childForceExpandHeight = false;
 
             var meldAreaView = content.gameObject.AddComponent<MeldAreaView>();
@@ -705,7 +726,11 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             grid.cellSize = new Vector2(96, 134);
             grid.startCorner = GridLayoutGroup.Corner.UpperLeft;
             grid.startAxis = GridLayoutGroup.Axis.Horizontal;
-            grid.childAlignment = TextAnchor.UpperLeft;
+            // UpperCenter (not UpperLeft) so the whole 5-column block centers within
+            // Content's full width instead of hugging the left edge - the 5 columns'
+            // total cell width (520px incl. spacing) is narrower than Content's own
+            // width, so UpperLeft left a visible empty strip down the right side.
+            grid.childAlignment = TextAnchor.UpperCenter;
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 5;
 
@@ -1123,7 +1148,7 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         /// Centered About popup, hidden until the HUD's About button is clicked.
         /// Parented to the canvas for the same reason as the confirm dialog above.
         /// </summary>
-        private static GameObject BuildAboutPanel(Transform parent)
+        private static (GameObject panelGo, Text versionLabel) BuildAboutPanel(Transform parent)
         {
             var (inner, title) = BuildDialogWindow(parent, "AboutPanel", new Vector2(440, 320), "Canasta by Mark");
             title.fontSize = 26;
@@ -1149,6 +1174,16 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             contact2.color = new Color(1f, 1f, 1f, 0.7f);
             contact2.GetComponent<LayoutElement>().preferredHeight = 24;
 
+            // Placeholder text until AboutPanelController.AboutButtonClicked reads the
+            // real value from tblConfigs (Assets/StreamingAssets/canasta.db) and
+            // overwrites it - see ConfigDatabase.
+            var version = AddLabel(inner, "AboutVersion", "Version");
+            version.alignment = TextAnchor.MiddleCenter;
+            version.fontStyle = FontStyle.Normal;
+            version.fontSize = 14;
+            version.color = new Color(1f, 1f, 1f, 0.5f);
+            version.GetComponent<LayoutElement>().preferredHeight = 20;
+
             // Same footprint as the HUD's own buttons - see the matching comment in
             // BuildConfirmDialog above.
             var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
@@ -1170,7 +1205,7 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
             var panelGo = inner.parent.gameObject;
             panelGo.SetActive(false);
-            return panelGo;
+            return (panelGo, version);
         }
 
         /// <summary>
