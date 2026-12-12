@@ -1033,7 +1033,6 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var newGameButton = AddButton(rect, "NewGameButton", "New Game");
-            var goOutButton = AddButton(rect, "GoOutButton", "Go Out");
             var drawButton = AddButton(rect, "DrawButton", "Draw");
             drawButton.gameObject.AddComponent<PulsingButton>();
             var meldButton = AddButton(rect, "MeldSelectedButton", "Meld Selected");
@@ -1049,7 +1048,6 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             so.FindProperty("thresholdLabel").objectReferenceValue = threshold;
             so.FindProperty("scoreLabel").objectReferenceValue = score;
             so.FindProperty("turnIndicatorLabel").objectReferenceValue = turn;
-            so.FindProperty("goOutButton").objectReferenceValue = goOutButton;
             so.FindProperty("hintButton").objectReferenceValue = hintButton;
             so.FindProperty("drawButton").objectReferenceValue = drawButton;
             so.FindProperty("meldButton").objectReferenceValue = meldButton;

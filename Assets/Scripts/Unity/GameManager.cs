@@ -356,10 +356,9 @@ namespace Canasta.UnityLayer
 
             int runningScore = ScoringService.ScoreRound(local);
             bool isLocalTurn = State.CurrentPlayer == local;
-            bool canGoOut = local.HandAndFootEmpty; // TurnController re-checks canasta composition when discard is attempted
             bool hintAvailable = isLocalTurn && State.Phase == TurnPhase.Meld
                                   && MeldFinder.FindAnyLegalMeld(local) != null;
-            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, canGoOut, hintAvailable, State.Phase);
+            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, hintAvailable, State.Phase);
 
             MaybeScheduleOpponentTurn(local);
         }

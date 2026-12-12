@@ -4,13 +4,12 @@ using Canasta.Core;
 
 namespace Canasta.UnityLayer
 {
-    /// <summary>Bottom-right HUD: meld threshold, running score, Go Out button, turn indicator.</summary>
+    /// <summary>Bottom-right HUD: meld threshold, running score, turn indicator.</summary>
     public class HudController : MonoBehaviour
     {
         [SerializeField] private Text thresholdLabel;
         [SerializeField] private Text scoreLabel;
         [SerializeField] private Text turnIndicatorLabel;
-        [SerializeField] private Button goOutButton;
         [SerializeField] private Button hintButton;
         [SerializeField] private Button drawButton;
         [SerializeField] private Button meldButton;
@@ -32,7 +31,7 @@ namespace Canasta.UnityLayer
         private bool _discardPhaseOk;
         private int _lastSelectedCount;
 
-        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool canGoOut, bool hintAvailable, TurnPhase phase)
+        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool hintAvailable, TurnPhase phase)
         {
             if (thresholdLabel != null)
             {
@@ -51,7 +50,6 @@ namespace Canasta.UnityLayer
                     : $"Score: {runningScore} ({localMeldedCount} melded)";
             }
             if (turnIndicatorLabel != null) turnIndicatorLabel.text = isPlayerTurn ? "Your turn" : "Waiting...";
-            if (goOutButton != null) goOutButton.interactable = canGoOut;
 
             // Gate each action button to the phase it's actually legal in, so a click
             // out of turn/phase can't reach GameManager and produce a confusing
