@@ -40,6 +40,14 @@ namespace Canasta.UnityLayer
             return DisplayRankOrder.Length;
         }
 
+        /// <summary>Groups and sorts by denomination, descending (Ace high down
+        /// through Three), with the wild Twos and Jokers pushed to the end since
+        /// they aren't part of any one rank's group - the same order the local hand
+        /// row displays in. Public/static so other views (the "All Cards In My Hand"
+        /// dialog) can match it exactly instead of duplicating the rank order.</summary>
+        public static List<Card> OrderByDenominationDescending(IEnumerable<Card> cards) =>
+            cards.OrderBy(c => DisplayRankIndex(c.Rank)).ThenBy(c => (int)c.Suit).ToList();
+
         // Overlap pitch between fanned cards in a row, at full (100%) scale.
         private const float HorizontalSpacing = -20f;
         // Gap between stacked rows.
@@ -56,10 +64,7 @@ namespace Canasta.UnityLayer
 
             // Only the face-up (local) hand needs grouping - the opponent's hand is
             // rendered as card backs, so sorting it would be wasted work.
-            IEnumerable<Card> ordered = faceDown
-                ? hand
-                : hand.OrderBy(c => DisplayRankIndex(c.Rank)).ThenBy(c => (int)c.Suit);
-            var cards = ordered.ToList();
+            var cards = faceDown ? hand.ToList() : OrderByDenominationDescending(hand);
             if (cards.Count == 0) return;
 
             var containerRect = (RectTransform)cardSlotParent;
@@ -68,12 +73,30 @@ namespace Canasta.UnityLayer
             float baseCardHeight = cardRect.sizeDelta.y;
             float availableWidth = containerRect.rect.width;
 
-            // How many rows are needed is driven purely by how many cards fit in one
-            // row at full size - once that's exceeded we commit to a second (smaller)
-            // row rather than only shrinking just enough to still squeeze into one row.
             int perRowAtFullSize = CardsPerRow(baseCardWidth, 1f, availableWidth);
-            int rows = Mathf.Clamp(Mathf.CeilToInt((float)cards.Count / perRowAtFullSize), 1, MaxRows);
-            float scale = Mathf.Pow(SizeStepPerRow, rows - 1);
+            int rows;
+            float scale;
+
+            if (faceDown)
+            {
+                // Opponent hand: how many rows are needed is driven purely by how many
+                // cards fit in one row at full size - once that's exceeded we commit to
+                // a second (smaller) row rather than only shrinking just enough to still
+                // squeeze into one row.
+                rows = Mathf.Clamp(Mathf.CeilToInt((float)cards.Count / perRowAtFullSize), 1, MaxRows);
+                scale = Mathf.Pow(SizeStepPerRow, rows - 1);
+            }
+            else
+            {
+                // Local hand: always exactly one row at full size, never shrunk into
+                // extra rows - anything beyond what fits here is only reachable through
+                // the "All Cards In My Hand" overflow dialog (see
+                // GameManager.RefreshAll/CardsPerRowAtFullSize), not by cramming more
+                // rows into the same space.
+                rows = 1;
+                scale = 1f;
+                if (cards.Count > perRowAtFullSize) cards = cards.Take(perRowAtFullSize).ToList();
+            }
 
             float cardWidth = baseCardWidth * scale;
             float cardHeight = baseCardHeight * scale;
@@ -130,6 +153,18 @@ namespace Canasta.UnityLayer
             if (pitch <= 0f || availableWidth <= 0f) return 1;
             int n = Mathf.FloorToInt((availableWidth - cardWidth) / pitch) + 1;
             return Mathf.Max(1, n);
+        }
+
+        /// <summary>How many cards fit in a single full-size row at this hand row's
+        /// current width - used by GameManager to decide whether the "All Cards In My
+        /// Hand" overflow dialog's button should be enabled (hand count exceeds this).</summary>
+        public int CardsPerRowAtFullSize()
+        {
+            var containerRect = (RectTransform)cardSlotParent;
+            var cardRect = cardViewPrefab.GetComponent<RectTransform>();
+            float baseCardWidth = cardRect.sizeDelta.x;
+            float availableWidth = containerRect.rect.width;
+            return CardsPerRow(baseCardWidth, 1f, availableWidth);
         }
 
         /// <summary>Re-applies highlight state after a selection change that didn't re-render the hand.</summary>

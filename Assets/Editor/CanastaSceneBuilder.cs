@@ -162,13 +162,14 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var meldHeaders = BuildMeldColumn(canvas.transform);
 
             var opponentMeldsDialog = BuildMeldsDialog(canvas.transform, "OpponentMeldsPanel", "Opponent's Melds", meldGroupPrefab);
-            var localMeldsDialog = BuildMeldsDialog(canvas.transform, "YourMeldsPanel", "Your Melds", meldGroupPrefab);
+            var localMeldsDialog = BuildMeldsDialog(canvas.transform, "MyMeldsPanel", "My Melds", meldGroupPrefab);
             var opponentMeldArea = opponentMeldsDialog.meldArea;
             var localMeldArea = localMeldsDialog.meldArea;
 
             // Built here too, alongside the melds dialogs, for the same reason - so
             // GameManager can be wired to its CardListView below before it exists.
             var discardPileDialog = BuildDiscardPileDialog(canvas.transform, cardViewPrefab);
+            var allHandCardsDialog = BuildAllHandCardsDialog(canvas.transform, cardViewPrefab);
 
             // Top-pivoted (not bottom-pivoted) so that when HandView needs extra rows for
             // an overflowing hand, it grows DOWN from this fixed top edge instead of
@@ -191,6 +192,9 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             hudSo.FindProperty("statusLabel").objectReferenceValue = statusBar.label;
             hudSo.FindProperty("statusBackground").objectReferenceValue = statusBar.background;
             hudSo.FindProperty("selectedPointsLabel").objectReferenceValue = topInfoBar.selectedPoints;
+            // Lives in the meld column (built above), not this panel - see the field's
+            // own doc comment on HudController.
+            hudSo.FindProperty("allHandCardsButton").objectReferenceValue = meldHeaders.allCardsHeader;
             hudSo.ApplyModifiedPropertiesWithoutUndo();
 
             var gmGo = new GameObject("GameManager", typeof(GameManager));
@@ -202,6 +206,7 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             gmSo.FindProperty("opponentHandView").objectReferenceValue = opponentHand;
             gmSo.FindProperty("opponentMeldArea").objectReferenceValue = opponentMeldArea;
             gmSo.FindProperty("discardPileListView").objectReferenceValue = discardPileDialog.cardListView;
+            gmSo.FindProperty("allHandCardsListView").objectReferenceValue = allHandCardsDialog.cardListView;
             gmSo.FindProperty("discardPileView").objectReferenceValue = discardPile;
             gmSo.FindProperty("drawPileView").objectReferenceValue = drawPile;
             gmSo.FindProperty("hud").objectReferenceValue = hud;
@@ -272,6 +277,14 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             UnityEditor.Events.UnityEventTools.AddPersistentListener(meldHeaders.discardPileHeader.onClick, discardPileController.OpenClicked);
             BindButton(discardPileDialog.panelGo.transform, "Inner/ButtonRow/CloseButton", discardPileController.CloseClicked);
 
+            var allCardsController = hud.gameObject.AddComponent<MeldsPanelController>();
+            var allCardsControllerSo = new SerializedObject(allCardsController);
+            allCardsControllerSo.FindProperty("panel").objectReferenceValue = allHandCardsDialog.panelGo;
+            allCardsControllerSo.FindProperty("content").objectReferenceValue = allHandCardsDialog.content;
+            allCardsControllerSo.ApplyModifiedPropertiesWithoutUndo();
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(meldHeaders.allCardsHeader.onClick, allCardsController.OpenClicked);
+            BindButton(allHandCardsDialog.panelGo.transform, "Inner/ButtonRow/CloseButton", allCardsController.CloseClicked);
+
             // The melds dialogs were built early (right after the meld column, before
             // the draw/discard piles and HUD existed) purely so GameManager could be
             // wired to their MeldAreaViews - that made them the EARLIEST children
@@ -281,6 +294,7 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             opponentMeldsDialog.panelGo.transform.SetAsLastSibling();
             localMeldsDialog.panelGo.transform.SetAsLastSibling();
             discardPileDialog.panelGo.transform.SetAsLastSibling();
+            allHandCardsDialog.panelGo.transform.SetAsLastSibling();
 
             // Built last so it's the topmost sibling under the canvas and covers
             // absolutely everything (menus, dialogs, the lot) the instant the game
@@ -561,18 +575,19 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         /// overflowing off-screen or breaking (a ScrollRect/Mask tried in-column
         /// stopped the melds from rendering at all - see MeldAreaView.Render).
         /// </summary>
-        private static (Button opponentHeader, Button localHeader, Button discardPileHeader) BuildMeldColumn(Transform parent)
+        private static (Button opponentHeader, Button localHeader, Button discardPileHeader, Button allCardsHeader) BuildMeldColumn(Transform parent)
         {
             // Left-middle anchored with a small fixed size now (not vertically stretched
             // the way the old full-height inline column was) - it only needs to hold
-            // three header buttons these days, with the actual meld/discard cards living
+            // four header buttons these days, with the actual meld/discard cards living
             // in the dialogs instead. Vertically centered on the left edge of the screen
             // so it sits clear of the TopInfoBar/StatusBar above and the hand row below.
-            // 148 tall comfortably fits three real 32px-tall buttons plus the column's
-            // own padding/spacing (24 + 2*12 + 3*32 = 144) now that the headers are full
-            // buttons, not the slimmer 28px text labels they used to be.
+            // 164 tall comfortably fits four real 32px-tall buttons plus the column's
+            // own padding/spacing (24 + 3*4 + 4*32 = 164, 4px matching the Hud panel's
+            // own button spacing) now that the headers are full buttons, not the
+            // slimmer 28px text labels they used to be.
             var column = CreateAnchored("MeldColumn", parent, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(0f, 0.5f), new Vector2(16, 0), new Vector2(240, 148));
+                new Vector2(0f, 0.5f), new Vector2(16, 0), new Vector2(240, 164));
 
             var panelImage = column.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.2f);
@@ -583,17 +598,25 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
             var columnLayout = column.gameObject.AddComponent<VerticalLayoutGroup>();
             columnLayout.padding = new RectOffset(8, 8, 12, 12);
-            columnLayout.spacing = 12;
+            // Matches the Hud panel's own button spacing (BuildHud's vlg.spacing),
+            // rather than its own wider 12px gap.
+            columnLayout.spacing = 4;
             columnLayout.childControlWidth = true;
             columnLayout.childControlHeight = true;
             columnLayout.childForceExpandWidth = true;
             columnLayout.childForceExpandHeight = false;
 
             var opponentHeader = BuildMeldColumnHeader(column, "Opponent's melds");
-            var localHeader = BuildMeldColumnHeader(column, "Your melds");
+            var localHeader = BuildMeldColumnHeader(column, "My melds");
             var discardPileHeader = BuildMeldColumnHeader(column, "Discard Pile");
+            var allCardsHeader = BuildMeldColumnHeader(column, "All Cards In My Hand");
+            // Pulses (via PulsingButton, same component the Draw button uses) once
+            // HudController enables it - i.e. once the hand has overflowed the main
+            // row's single line - and disabled/non-pulsing otherwise.
+            allCardsHeader.gameObject.AddComponent<PulsingButton>();
+            allCardsHeader.interactable = false;
 
-            return (opponentHeader, localHeader, discardPileHeader);
+            return (opponentHeader, localHeader, discardPileHeader, allCardsHeader);
         }
 
         /// <summary>One meld-column header, built as a real button (rounded sprite,
@@ -785,6 +808,88 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var panelGo = inner.parent.gameObject;
             panelGo.SetActive(false);
             return (panelGo, cardListView, content);
+        }
+
+        /// <summary>
+        /// "All Cards In My Hand" overflow dialog - same scrollable, centered,
+        /// spaced-out grid as BuildDiscardPileDialog above, but with allowSelection on,
+        /// so clicking a card here selects it exactly like clicking it in the main hand
+        /// row does (GameManager wires this list's OnCardClicked to the same
+        /// HandleLocalCardClicked used by the hand/foot rows). Opened from the meld
+        /// column's "All Cards In My Hand" button once HandView's single-line main row
+        /// can't fit the whole hand anymore.
+        /// </summary>
+        private static (GameObject panelGo, CardListView cardListView, RectTransform content) BuildAllHandCardsDialog(
+            Transform parent, CardView cardViewPrefab)
+        {
+            var (inner, titleLabel) = BuildDialogWindow(parent, "AllHandCardsPanel", new Vector2(640, 600), "All Cards In My Hand");
+
+            var scrollAreaGo = new GameObject("ScrollArea", typeof(RectTransform), typeof(LayoutElement), typeof(Image));
+            scrollAreaGo.transform.SetParent(inner, false);
+            var scrollAreaLayout = scrollAreaGo.GetComponent<LayoutElement>();
+            scrollAreaLayout.preferredHeight = 460;
+            scrollAreaLayout.minHeight = 460;
+            scrollAreaGo.GetComponent<Image>().color = new Color(0, 0, 0, 0.2f);
+
+            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+            viewportGo.transform.SetParent(scrollAreaGo.transform, false);
+            StretchFull((RectTransform)viewportGo.transform);
+            viewportGo.GetComponent<Image>().color = new Color(1, 1, 1, 0.01f);
+            viewportGo.GetComponent<Mask>().showMaskGraphic = false;
+
+            var content = CreateAnchored("Content", viewportGo.transform, new Vector2(0f, 1f), new Vector2(1f, 1f),
+                new Vector2(0.5f, 1f), Vector2.zero, new Vector2(0, 2000));
+
+            var grid = content.gameObject.AddComponent<GridLayoutGroup>();
+            grid.padding = new RectOffset(10, 10, 10, 10);
+            grid.spacing = new Vector2(10, 10);
+            grid.cellSize = new Vector2(96, 134);
+            grid.startCorner = GridLayoutGroup.Corner.UpperLeft;
+            grid.startAxis = GridLayoutGroup.Axis.Horizontal;
+            // Same centering fix as the discard pile's grid - UpperCenter so the block
+            // centers within Content's full width instead of hugging the left edge.
+            grid.childAlignment = TextAnchor.UpperCenter;
+            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            grid.constraintCount = 5;
+
+            var cardListView = content.gameObject.AddComponent<CardListView>();
+            var cardListSo = new SerializedObject(cardListView);
+            cardListSo.FindProperty("cardParent").objectReferenceValue = content;
+            cardListSo.FindProperty("cardViewPrefab").objectReferenceValue = cardViewPrefab;
+            cardListSo.FindProperty("countLabel").objectReferenceValue = titleLabel;
+            cardListSo.FindProperty("titlePrefix").stringValue = "All Cards In My Hand";
+            cardListSo.FindProperty("allowSelection").boolValue = true;
+            cardListSo.ApplyModifiedPropertiesWithoutUndo();
+
+            var scrollRect = scrollAreaGo.AddComponent<ScrollRect>();
+            scrollRect.content = content;
+            scrollRect.viewport = (RectTransform)viewportGo.transform;
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.scrollSensitivity = 24f;
+
+            var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
+            buttonRow.transform.SetParent(inner, false);
+            var buttonRowLayout = buttonRow.GetComponent<LayoutElement>();
+            buttonRowLayout.preferredHeight = 32;
+            buttonRowLayout.minHeight = 32;
+            var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            var close = AddButton(buttonRow.transform, "CloseButton", "Close");
+            var closeLayout = close.GetComponent<LayoutElement>();
+            closeLayout.preferredWidth = 136;
+            closeLayout.preferredHeight = 32;
+            closeLayout.minHeight = 32;
+
+            var panelGo2 = inner.parent.gameObject;
+            panelGo2.SetActive(false);
+            return (panelGo2, cardListView, content);
         }
 
         /// <summary>

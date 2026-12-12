@@ -37,6 +37,7 @@ namespace Canasta.UnityLayer
         [Header("Shared piles & HUD")]
         [SerializeField] private DiscardPileView discardPileView;
         [SerializeField] private CardListView discardPileListView;
+        [SerializeField] private CardListView allHandCardsListView;
         [SerializeField] private DrawPileView drawPileView;
         [SerializeField] private HudController hud;
 
@@ -61,6 +62,7 @@ namespace Canasta.UnityLayer
 
             if (localHandView != null) localHandView.OnCardClicked += HandleLocalCardClicked;
             if (localFootView != null) localFootView.OnCardClicked += HandleLocalCardClicked;
+            if (allHandCardsListView != null) allHandCardsListView.OnCardClicked += HandleLocalCardClicked;
         }
 
         private void Start()
@@ -287,6 +289,7 @@ namespace Canasta.UnityLayer
 
             localHandView?.SyncSelectionHighlights(_selectedCards);
             localFootView?.SyncSelectionHighlights(_selectedCards);
+            allHandCardsListView?.SyncSelectionHighlights(_selectedCards);
             hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue), _selectedCards.Count);
 
             ShowStatus($"Hint: select these {hint.Count} cards and press Meld Selected ({hint.Sum(c => c.PointValue)} pts).");
@@ -315,9 +318,15 @@ namespace Canasta.UnityLayer
 
         private void HandleLocalCardClicked(Card card)
         {
+            // Shared by the main hand row, the foot row, and the "All Cards In My
+            // Hand" overflow dialog - whichever one a click came from, all three stay
+            // in sync (the same underlying Card may be visible in more than one at
+            // once), and the HUD action buttons work on _selectedCards regardless of
+            // where the selection happened.
             if (!_selectedCards.Remove(card)) _selectedCards.Add(card);
             localHandView?.SyncSelectionHighlights(_selectedCards);
             localFootView?.SyncSelectionHighlights(_selectedCards);
+            allHandCardsListView?.SyncSelectionHighlights(_selectedCards);
             hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue), _selectedCards.Count);
         }
 
@@ -335,6 +344,9 @@ namespace Canasta.UnityLayer
 
             var local = State.Players[0];
             localHandView?.Render(local.Hand);
+            // Same grouping/order as the main hand row (Ace high down to Three, wilds
+            // last) rather than raw hand order, now that this dialog shows everything.
+            allHandCardsListView?.Render(HandView.OrderByDenominationDescending(local.Hand));
             localFootView?.Render(local);
             localMeldArea?.Render(local.Melds);
 
@@ -356,9 +368,13 @@ namespace Canasta.UnityLayer
 
             int runningScore = ScoringService.ScoreRound(local);
             bool isLocalTurn = State.CurrentPlayer == local;
+            // More cards than fit in the main hand row's single line - the "All Cards
+            // In My Hand" button is the only way to reach the rest (HandView now caps
+            // the main row at one line instead of shrinking into extra rows).
+            bool handOverflowing = localHandView != null && local.Hand.Count > localHandView.CardsPerRowAtFullSize();
             bool hintAvailable = isLocalTurn && State.Phase == TurnPhase.Meld
                                   && MeldFinder.FindAnyLegalMeld(local) != null;
-            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, hintAvailable, State.Phase);
+            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, handOverflowing, hintAvailable, State.Phase);
 
             MaybeScheduleOpponentTurn(local);
         }

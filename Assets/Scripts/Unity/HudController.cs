@@ -15,6 +15,10 @@ namespace Canasta.UnityLayer
         [SerializeField] private Button meldButton;
         [SerializeField] private Button discardButton;
         [SerializeField] private Button pickUpButton;
+        // Lives in the left meld column, not this panel - wired in here anyway
+        // (cross-hierarchy references are already how aboutPanel/rulesPanel etc. work
+        // in this project) since this is where the other button-enablement logic is.
+        [SerializeField] private Button allHandCardsButton;
         [SerializeField] private Text statusLabel;
         [SerializeField] private GameObject statusBackground;
         [SerializeField] private Text selectedPointsLabel;
@@ -31,8 +35,13 @@ namespace Canasta.UnityLayer
         private bool _discardPhaseOk;
         private int _lastSelectedCount;
 
-        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool hintAvailable, TurnPhase phase)
+        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool handOverflowing, bool hintAvailable, TurnPhase phase)
         {
+            // Enabled (and, via its PulsingButton, pulsing) only once the hand has more
+            // cards than fit in the main row's single line - disabled otherwise, since
+            // there'd be nothing extra to show in the overflow dialog.
+            if (allHandCardsButton != null) allHandCardsButton.interactable = handOverflowing;
+
             if (thresholdLabel != null)
             {
                 thresholdLabel.text = player.HasInitialMeld

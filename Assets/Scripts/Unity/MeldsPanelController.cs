@@ -6,7 +6,7 @@ namespace Canasta.UnityLayer
     /// <summary>
     /// Opens/closes one player's scrollable "melds" dialog (see
     /// CanastaSceneBuilder.BuildMeldsDialog). Two instances live on the HUD - one for
-    /// "Your melds", one for "Opponent's melds" - mirroring how AboutPanelController
+    /// "My melds", one for "Opponent's melds" - mirroring how AboutPanelController
     /// and RulesPanelController each own a single dialog.
     /// </summary>
     public class MeldsPanelController : MonoBehaviour
