@@ -34,6 +34,81 @@ namespace Canasta.EditorTools
         // startup splash screen.
         private const string SplashLogoPath = "Assets/Generated/SplashLogo.png";
 
+        // Condensed version of the project's RULES.md, shown in the scrollable
+        // "Game Rules" dialog. Kept here (not loaded from RULES.md at runtime) so the
+        // dialog works in a build with no filesystem access to the repo root.
+        private const string RulesText =
+@"DECK
+2-4 players. Deck size scales with player count (N+1 standard 52-card decks,
+2 jokers each): 2 players = 3 decks + 6 jokers (162 cards); 3 players = 7 decks
++ 14 jokers (378); 4 players = 9 decks + 18 jokers (486).
+Each player gets a 13-card hand and a 13-card foot (a hidden second hand,
+picked up once the first hand is emptied).
+
+CARD VALUES
+4-8: 5 pts   9-K: 10 pts   Ace: 20 pts
+2 (wild): 25 pts   Joker (wild): 50 pts
+Red 3: 100 pts each (scored separately, never melded)
+Black 3: -50 pts each if still in hand/foot when the round ends
+
+RED & BLACK 3s
+A red 3 drawn goes straight to a separate scored pile and a replacement card
+is drawn immediately - it's never melded or held in hand. 4 or more red 3s in
+a round doubles the total red-3 bonus.
+A black 3 melds only with other black 3s (never with wilds), and discarding
+one freezes the pile (see below).
+
+MELDS & CANASTAS
+A basic meld is 3+ cards of one rank, plus any number of wilds, as long as at
+least one natural card of that rank is present.
+A meld of 7+ cards is a canasta:
+  Clean canasta (all natural): +500
+  Dirty canasta (has wilds, 4+ natural cards): +300
+  Wild canasta (7+ cards, all wild): +2500
+Every meld's own card values are added on top of any canasta bonus.
+
+INITIAL MELD THRESHOLD
+Every player needs 50 points on their first meld of the round before it's
+accepted - flat 50 for everyone, every game (not score-based, not random).
+A natural canasta CAN be a player's initial meld, as long as it clears 50.
+
+GOING OUT
+A player goes out by emptying both hand and foot, having melded at least one
+Clean Canasta, one Dirty Canasta, and one Wild Canasta. There's no bonus for
+going out first - going out just ends the round; everyone (including the
+player who went out) is scored normally afterward.
+
+DISCARDING & THE PILE
+Discarding a black 3 or any wild card freezes the pile. Freezing persists
+until the pile is actually picked up - every discard on top of a frozen pile
+stays frozen, not just the one that caused it.
+
+PICKING UP THE PILE
+During your Draw phase (before drawing), you can pick up the whole pile if:
+  - you already have your initial meld down,
+  - the pile isn't empty, and
+  - you hold 2 natural (non-wild) cards matching the top discard's rank.
+If the pile is frozen, the same rule applies - wilds just can't be used as
+either of your two matching cards.
+Picking up the pile adds it all to your hand, immediately melds the top card
+plus your two matches into a new meld, and clears/unfreezes the pile.
+
+TURN STRUCTURE
+1. Draw 2 cards (or pick up the discard pile instead).
+2. Meld any number of valid melds.
+3. Discard exactly one card to end your turn.
+
+SCORING (per round, per player)
++ canasta bonuses (500 / 300 / 2500)
++ point value of every melded card
++ red 3 bonus (100 each, doubled at 4+)
+- 50 per black 3 left in hand/foot
+- point value of every card left in hand or foot
+
+END OF GAME
+Once, at the very end of the whole game: any player who never completed a
+Wild Canasta in any round takes a one-time -2500 penalty.";
+
         [MenuItem("Canasta/Build Scene")]
         public static void BuildScene()
         {
@@ -64,7 +139,6 @@ namespace Canasta.EditorTools
 
             var canvas = BuildCanvas();
             BuildBackground(canvas.transform);
-            BuildWatermark(canvas.transform);
 
             var opponentHand = BuildHandRow(canvas.transform, "OpponentHand", cardViewPrefab,
                 anchorMin: new Vector2(0f, 1f), anchorMax: new Vector2(1f, 1f),
@@ -142,6 +216,14 @@ namespace Canasta.EditorTools
             BindButton(hud.transform, "AboutButton", aboutController.AboutButtonClicked);
             BindButton(aboutPanel.transform, "Inner/ButtonRow/CloseAboutButton", aboutController.CloseClicked);
 
+            var rulesPanel = BuildRulesDialog(canvas.transform);
+            var rulesController = hud.gameObject.AddComponent<RulesPanelController>();
+            var rulesSo = new SerializedObject(rulesController);
+            rulesSo.FindProperty("rulesPanel").objectReferenceValue = rulesPanel;
+            rulesSo.ApplyModifiedPropertiesWithoutUndo();
+            BindButton(hud.transform, "GameRulesButton", rulesController.GameRulesButtonClicked);
+            BindButton(rulesPanel.transform, "Inner/ButtonRow/CloseRulesButton", rulesController.CloseClicked);
+
             // Built last so it's the topmost sibling under the canvas and covers
             // absolutely everything (menus, dialogs, the lot) the instant the game
             // starts, then hides itself after a couple of seconds.
@@ -204,30 +286,6 @@ namespace Canasta.EditorTools
             var image = rect.gameObject.AddComponent<Image>();
             image.color = new Color(0.07f, 0.28f, 0.16f);
             rect.SetAsFirstSibling();
-        }
-
-        /// <summary>
-        /// Faint, rotated "Canasta by Mark" text sitting on the table background,
-        /// behind every other element (added right after the background, before
-        /// anything else is parented under the canvas). Not clickable.
-        /// </summary>
-        private static void BuildWatermark(Transform canvasTransform)
-        {
-            var rect = CreateAnchored("Watermark", canvasTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000, 180));
-
-            var text = rect.gameObject.AddComponent<Text>();
-            text.text = "Canasta by Mark";
-            text.font = GetDefaultFont();
-            text.fontStyle = FontStyle.Bold;
-            text.fontSize = 72;
-            text.alignment = TextAnchor.MiddleCenter;
-            text.color = new Color(1f, 1f, 1f, 0.08f);
-            text.raycastTarget = false;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-
-            rect.localEulerAngles = new Vector3(0, 0, 15f);
         }
 
         // --- Prefabs ---------------------------------------------------------
@@ -564,11 +622,25 @@ namespace Canasta.EditorTools
 
         private static DrawPileView BuildDrawPile(Transform parent)
         {
+            // Same size (96x134) and rounded-card shape as the actual CardView prefab
+            // (see BuildCardViewPrefab) so this reads as a face-down stack of cards,
+            // not a plain green placeholder, matching the discard pile's top card.
             var rect = CreateAnchored("DrawPile", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), new Vector2(-120, 0), new Vector2(84, 118));
+                new Vector2(0.5f, 0.5f), new Vector2(-120, 0), new Vector2(96, 134));
 
             var image = rect.gameObject.AddComponent<Image>();
             image.color = new Color(0.16f, 0.4f, 0.26f);
+            image.sprite = GetRoundedCardFillSprite();
+            image.type = Image.Type.Sliced;
+
+            var outlineGo = new GameObject("Outline", typeof(RectTransform), typeof(Image));
+            outlineGo.transform.SetParent(rect, false);
+            StretchFull((RectTransform)outlineGo.transform);
+            var outlineImage = outlineGo.GetComponent<Image>();
+            outlineImage.sprite = GetRoundedCardOutlineSprite();
+            outlineImage.type = Image.Type.Sliced;
+            outlineImage.color = Color.black;
+            outlineImage.raycastTarget = false;
 
             var countGo = new GameObject("Count", typeof(RectTransform), typeof(Text));
             countGo.transform.SetParent(rect, false);
@@ -703,6 +775,7 @@ namespace Canasta.EditorTools
             var discardButton = AddButton(rect, "DiscardSelectedButton", "Discard Selected");
             var pickUpButton = AddButton(rect, "PickUpPileButton", "Pick Up Pile");
             var hintButton = AddButton(rect, "HintButton", "Hint");
+            var gameRulesButton = AddButton(rect, "GameRulesButton", "Game Rules");
             var aboutButton = AddButton(rect, "AboutButton", "About");
 
             var hud = rect.gameObject.AddComponent<HudController>();
@@ -773,7 +846,7 @@ namespace Canasta.EditorTools
             var layout = inner.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.padding = new RectOffset(24, 24, 20, 20);
             layout.spacing = 14;
-            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childAlignment = TextAnchor.MiddleCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
@@ -809,19 +882,28 @@ namespace Canasta.EditorTools
             // here so each button keeps its own preferredWidth instead.
             var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
             buttonRow.transform.SetParent(inner, false);
-            buttonRow.GetComponent<LayoutElement>().preferredHeight = 32;
+            var buttonRowLayout = buttonRow.GetComponent<LayoutElement>();
+            buttonRowLayout.preferredHeight = 32;
+            buttonRowLayout.minHeight = 32;
             var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
             hlg.spacing = 20;
             hlg.childAlignment = TextAnchor.MiddleCenter;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = true;
+            // Off (not forced to expand) - a button keeps its own 32px preferredHeight
+            // exactly, rather than being stretched to whatever height the row ends up
+            // being, which is what made Yes/No balloon into oversized squares earlier.
+            hlg.childForceExpandHeight = false;
 
             var yes = AddButton(buttonRow.transform, "YesButton", "Yes");
-            yes.GetComponent<LayoutElement>().preferredWidth = 136;
+            var yesLayout = yes.GetComponent<LayoutElement>();
+            yesLayout.preferredWidth = 136;
+            yesLayout.preferredHeight = 32;
             var no = AddButton(buttonRow.transform, "NoButton", "No");
-            no.GetComponent<LayoutElement>().preferredWidth = 136;
+            var noLayout = no.GetComponent<LayoutElement>();
+            noLayout.preferredWidth = 136;
+            noLayout.preferredHeight = 32;
 
             var panelGo = inner.parent.gameObject;
             panelGo.SetActive(false);
@@ -834,44 +916,133 @@ namespace Canasta.EditorTools
         /// </summary>
         private static GameObject BuildAboutPanel(Transform parent)
         {
-            var (inner, title) = BuildDialogWindow(parent, "AboutPanel", new Vector2(420, 300), "Canasta by Mark");
-            title.fontSize = 22;
-
-            var body = AddLabel(inner, "AboutBody", "A hand-built 2-player Canasta game.");
-            body.alignment = TextAnchor.MiddleCenter;
-            body.fontStyle = FontStyle.Normal;
-            body.fontSize = 14;
-            body.horizontalOverflow = HorizontalWrapMode.Wrap;
-            body.GetComponent<LayoutElement>().preferredHeight = 30;
+            var (inner, title) = BuildDialogWindow(parent, "AboutPanel", new Vector2(440, 320), "Canasta by Mark");
+            title.fontSize = 26;
 
             var copyright = AddLabel(inner, "AboutCopyright", "Copyright Pusha Inc 2026");
             copyright.alignment = TextAnchor.MiddleCenter;
             copyright.fontStyle = FontStyle.Normal;
-            copyright.fontSize = 12;
+            copyright.fontSize = 16;
             copyright.color = new Color(1f, 1f, 1f, 0.7f);
-            copyright.GetComponent<LayoutElement>().preferredHeight = 18;
+            copyright.GetComponent<LayoutElement>().preferredHeight = 24;
 
-            var contact = AddLabel(inner, "AboutContact", "rgekhman@outlook.com");
+            var contact = AddLabel(inner, "AboutContact", "Roman Gekhman - rgekhman@outlook.com");
             contact.alignment = TextAnchor.MiddleCenter;
             contact.fontStyle = FontStyle.Normal;
-            contact.fontSize = 12;
+            contact.fontSize = 16;
             contact.color = new Color(1f, 1f, 1f, 0.7f);
-            contact.GetComponent<LayoutElement>().preferredHeight = 18;
+            contact.GetComponent<LayoutElement>().preferredHeight = 24;
+
+            var contact2 = AddLabel(inner, "AboutContact2", "Gord Bradford - gordbradford02@gmail.com");
+            contact2.alignment = TextAnchor.MiddleCenter;
+            contact2.fontStyle = FontStyle.Normal;
+            contact2.fontSize = 16;
+            contact2.color = new Color(1f, 1f, 1f, 0.7f);
+            contact2.GetComponent<LayoutElement>().preferredHeight = 24;
 
             // Same footprint as the HUD's own buttons - see the matching comment in
             // BuildConfirmDialog above.
             var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
             buttonRow.transform.SetParent(inner, false);
-            buttonRow.GetComponent<LayoutElement>().preferredHeight = 32;
+            var buttonRowLayout = buttonRow.GetComponent<LayoutElement>();
+            buttonRowLayout.preferredHeight = 32;
+            buttonRowLayout.minHeight = 32;
             var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
             hlg.childAlignment = TextAnchor.MiddleCenter;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = true;
+            hlg.childForceExpandHeight = false;
 
             var close = AddButton(buttonRow.transform, "CloseAboutButton", "Close");
-            close.GetComponent<LayoutElement>().preferredWidth = 136;
+            var closeLayout = close.GetComponent<LayoutElement>();
+            closeLayout.preferredWidth = 136;
+            closeLayout.preferredHeight = 32;
+
+            var panelGo = inner.parent.gameObject;
+            panelGo.SetActive(false);
+            return panelGo;
+        }
+
+        /// <summary>
+        /// Centered, scrollable "Game Rules" popup - the condensed RulesText in a
+        /// ScrollRect/Viewport/Mask so the full rule set can be read without the
+        /// window itself growing past the screen. Hidden until the HUD's Game Rules
+        /// button is clicked.
+        /// </summary>
+        private static GameObject BuildRulesDialog(Transform parent)
+        {
+            // Wider than the other dialogs (760 vs 420-560) so the rules text has room
+            // to breathe instead of wrapping into a tall, narrow column.
+            var (inner, _) = BuildDialogWindow(parent, "RulesPanel", new Vector2(760, 640), "Game Rules");
+
+            // Fixed height (not flexibleHeight) - a flexible scroll area turned out to
+            // size unreliably at Editor-build time (the text's ContentSizeFitter was
+            // computed before layout had settled, leaving most of the area blank).
+            // 500px leaves comfortable room above/below for the title and button row
+            // within the window's 640px height.
+            var scrollAreaGo = new GameObject("ScrollArea", typeof(RectTransform), typeof(LayoutElement), typeof(Image));
+            scrollAreaGo.transform.SetParent(inner, false);
+            var scrollAreaLayout = scrollAreaGo.GetComponent<LayoutElement>();
+            scrollAreaLayout.preferredHeight = 500;
+            scrollAreaLayout.minHeight = 500;
+            scrollAreaGo.GetComponent<Image>().color = new Color(0, 0, 0, 0.2f);
+
+            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+            viewportGo.transform.SetParent(scrollAreaGo.transform, false);
+            StretchFull((RectTransform)viewportGo.transform);
+            // Mask needs *some* Graphic to mask with - near-transparent rather than 0
+            // alpha, since fully-zero alpha is what made a hover highlight invisible
+            // elsewhere in this file (same multiply-by-alpha quirk); showMaskGraphic
+            // hides it from view regardless.
+            viewportGo.GetComponent<Image>().color = new Color(1, 1, 1, 0.01f);
+            viewportGo.GetComponent<Mask>().showMaskGraphic = false;
+
+            // Also a fixed height instead of a ContentSizeFitter, for the same reason
+            // as the scroll area above - 1300px comfortably fits all ~70 lines of
+            // RulesText at this font size, with a little slack at the end rather than
+            // risking the text getting cut off.
+            var content = CreateAnchored("Content", viewportGo.transform, new Vector2(0f, 1f), new Vector2(1f, 1f),
+                new Vector2(0.5f, 1f), Vector2.zero, new Vector2(0, 1300));
+            content.offsetMin = new Vector2(content.offsetMin.x + 10, content.offsetMin.y);
+            content.offsetMax = new Vector2(content.offsetMax.x - 10, content.offsetMax.y);
+
+            var contentText = content.gameObject.AddComponent<Text>();
+            contentText.text = RulesText;
+            contentText.font = GetDefaultFont();
+            contentText.fontSize = 14;
+            contentText.color = Color.white;
+            contentText.alignment = TextAnchor.UpperLeft;
+            contentText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            contentText.verticalOverflow = VerticalWrapMode.Overflow;
+
+            var scrollRect = scrollAreaGo.AddComponent<ScrollRect>();
+            scrollRect.content = content;
+            scrollRect.viewport = (RectTransform)viewportGo.transform;
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.scrollSensitivity = 24f;
+
+            // Same footprint as the HUD's own buttons (e.g. About) - fixed 32px height,
+            // not expanded to fill whatever space is left over.
+            var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
+            buttonRow.transform.SetParent(inner, false);
+            var buttonRowLayout = buttonRow.GetComponent<LayoutElement>();
+            buttonRowLayout.preferredHeight = 32;
+            buttonRowLayout.minHeight = 32;
+            var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            var close = AddButton(buttonRow.transform, "CloseRulesButton", "Close");
+            var closeLayout = close.GetComponent<LayoutElement>();
+            closeLayout.preferredWidth = 136;
+            closeLayout.preferredHeight = 32;
+            closeLayout.minHeight = 32;
 
             var panelGo = inner.parent.gameObject;
             panelGo.SetActive(false);
