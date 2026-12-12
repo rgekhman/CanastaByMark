@@ -153,12 +153,18 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
                 anchorMin: new Vector2(0f, 0f), anchorMax: new Vector2(1f, 0f),
                 pivot: new Vector2(0.5f, 0f), anchoredPos: new Vector2(0, 236), size: new Vector2(0, 70));
 
-            // Both players' melds live together in a column on the far-left edge
-            // instead of a bottom/top strip - that strip used to overlap the
+            // Both players' meld headers live together in a column on the far-left
+            // edge instead of a bottom/top strip - that strip used to overlap the
             // draw/discard piles and the Foot label once a player actually had melds.
-            var meldColumn = BuildMeldColumn(canvas.transform, meldGroupPrefab);
-            var opponentMeldArea = meldColumn.opponent;
-            var localMeldArea = meldColumn.local;
+            // Each header opens that player's own scrollable melds dialog (built
+            // further down, once the HUD/GameManager exist) rather than expanding
+            // inline, which used to overflow off-screen once a player had several melds.
+            var meldHeaders = BuildMeldColumn(canvas.transform);
+
+            var opponentMeldsDialog = BuildMeldsDialog(canvas.transform, "OpponentMeldsPanel", "Opponent's Melds", meldGroupPrefab);
+            var localMeldsDialog = BuildMeldsDialog(canvas.transform, "YourMeldsPanel", "Your Melds", meldGroupPrefab);
+            var opponentMeldArea = opponentMeldsDialog.meldArea;
+            var localMeldArea = localMeldsDialog.meldArea;
 
             // Top-pivoted (not bottom-pivoted) so that when HandView needs extra rows for
             // an overflowing hand, it grows DOWN from this fixed top edge instead of
@@ -223,6 +229,34 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             rulesSo.ApplyModifiedPropertiesWithoutUndo();
             BindButton(hud.transform, "GameRulesButton", rulesController.GameRulesButtonClicked);
             BindButton(rulesPanel.transform, "Inner/ButtonRow/CloseRulesButton", rulesController.CloseClicked);
+
+            // The melds dialogs and their header buttons were already built above
+            // (before GameManager, so localMeldArea/opponentMeldArea could be wired
+            // in) - just hook up open/close here.
+            var opponentMeldsController = hud.gameObject.AddComponent<MeldsPanelController>();
+            var opponentMeldsSo = new SerializedObject(opponentMeldsController);
+            opponentMeldsSo.FindProperty("panel").objectReferenceValue = opponentMeldsDialog.panelGo;
+            opponentMeldsSo.FindProperty("content").objectReferenceValue = opponentMeldsDialog.content;
+            opponentMeldsSo.ApplyModifiedPropertiesWithoutUndo();
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(meldHeaders.opponentHeader.onClick, opponentMeldsController.OpenClicked);
+            BindButton(opponentMeldsDialog.panelGo.transform, "Inner/ButtonRow/CloseButton", opponentMeldsController.CloseClicked);
+
+            var localMeldsController = hud.gameObject.AddComponent<MeldsPanelController>();
+            var localMeldsSo = new SerializedObject(localMeldsController);
+            localMeldsSo.FindProperty("panel").objectReferenceValue = localMeldsDialog.panelGo;
+            localMeldsSo.FindProperty("content").objectReferenceValue = localMeldsDialog.content;
+            localMeldsSo.ApplyModifiedPropertiesWithoutUndo();
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(meldHeaders.localHeader.onClick, localMeldsController.OpenClicked);
+            BindButton(localMeldsDialog.panelGo.transform, "Inner/ButtonRow/CloseButton", localMeldsController.CloseClicked);
+
+            // The melds dialogs were built early (right after the meld column, before
+            // the draw/discard piles and HUD existed) purely so GameManager could be
+            // wired to their MeldAreaViews - that made them the EARLIEST children
+            // under the canvas, which in Unity UI means the BACK of the render order,
+            // so the draw pile/discard pile/hand rows (all built later) were drawing
+            // on top of them. Move them to the front now that everything else exists.
+            opponentMeldsDialog.panelGo.transform.SetAsLastSibling();
+            localMeldsDialog.panelGo.transform.SetAsLastSibling();
 
             // Built last so it's the topmost sibling under the canvas and covers
             // absolutely everything (menus, dialogs, the lot) the instant the game
@@ -476,106 +510,141 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         }
 
         /// <summary>
-        /// Both players' meld groups, stacked top (opponent) / bottom (you) in a single
-        /// narrow column pinned to the left edge of the table - rather than a bottom/top
-        /// strip, which used to overlap the draw/discard piles and the Foot label once a
-        /// player actually had cards melded.
+        /// Both players' meld headers, stacked top (opponent) / bottom (you) in a
+        /// single narrow column pinned to the left edge of the table - rather than a
+        /// bottom/top strip, which used to overlap the draw/discard piles and the Foot
+        /// label once a player actually had cards melded. Each header is just a button
+        /// now - clicking it opens that player's scrollable melds dialog (see
+        /// BuildMeldsDialog) instead of expanding an inline list, since an inline list
+        /// has no good way to handle a player with many melds without either
+        /// overflowing off-screen or breaking (a ScrollRect/Mask tried in-column
+        /// stopped the melds from rendering at all - see MeldAreaView.Render).
         /// </summary>
-        private static (MeldAreaView opponent, MeldAreaView local) BuildMeldColumn(Transform parent, MeldGroupView meldGroupPrefab)
+        private static (Button opponentHeader, Button localHeader) BuildMeldColumn(Transform parent)
         {
-            // Inset off the top so the "Opponent's melds" header clears the TopInfoBar
-            // and StatusBar stacked above it (together they occupy roughly the top 88px
-            // of the 900-tall canvas) instead of overlapping them.
-            var column = CreateAnchored("MeldColumn", parent, new Vector2(0f, 0f), new Vector2(0f, 1f),
-                new Vector2(0f, 0.5f), new Vector2(16, -50), new Vector2(240, -100));
+            // Top-left anchored with a small fixed size now (not vertically stretched
+            // the way the old full-height inline column was) - it only needs to hold
+            // two header buttons these days, with the actual meld cards living in the
+            // dialogs instead. Inset off the top so it clears the TopInfoBar and
+            // StatusBar stacked above it (together they occupy roughly the top 88px of
+            // the 900-tall canvas) instead of overlapping them. 104 tall comfortably
+            // fits two real 32px-tall buttons plus the column's own padding/spacing
+            // (24 + 12 + 2*32 = 100) now that the headers are full buttons, not the
+            // slimmer 28px text labels they used to be.
+            var column = CreateAnchored("MeldColumn", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(0f, 1f), new Vector2(16, -50), new Vector2(240, 104));
 
             var panelImage = column.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.2f);
 
             var columnLayout = column.gameObject.AddComponent<VerticalLayoutGroup>();
             columnLayout.padding = new RectOffset(8, 8, 12, 12);
-            columnLayout.spacing = 16;
+            columnLayout.spacing = 12;
             columnLayout.childControlWidth = true;
             columnLayout.childControlHeight = true;
             columnLayout.childForceExpandWidth = true;
-            columnLayout.childForceExpandHeight = true; // split the column evenly between the two sections below
+            columnLayout.childForceExpandHeight = false;
 
-            var opponent = BuildMeldColumnSection(column, "Opponent's melds", meldGroupPrefab);
-            var local = BuildMeldColumnSection(column, "Your melds", meldGroupPrefab);
+            var opponentHeader = BuildMeldColumnHeader(column, "Opponent's melds");
+            var localHeader = BuildMeldColumnHeader(column, "Your melds");
 
-            return (opponent, local);
+            return (opponentHeader, localHeader);
         }
 
-        /// <summary>One player's half of the meld column: a small header label over a
-        /// vertically-stacked MeldAreaView (one box per rank/canasta they've melded).</summary>
-        private static MeldAreaView BuildMeldColumnSection(Transform parent, string headerText, MeldGroupView meldGroupPrefab)
+        /// <summary>One meld-column header, built as a real button (rounded sprite,
+        /// same green fill, same 32px height) via the same AddButton helper the rest
+        /// of the HUD uses - was previously a plain text label with a Button tacked on
+        /// (no visible button chrome), which didn't read as clickable.</summary>
+        private static Button BuildMeldColumnHeader(Transform parent, string headerText) =>
+            AddButton(parent, headerText.Replace("'", "").Replace(" ", "") + "Header", headerText);
+
+        /// <summary>
+        /// A centered, scrollable dialog listing every meld (meld groups rendered via
+        /// MeldAreaView/MeldGroupView, exactly as before) one player has made so far -
+        /// opened from the meld column's header buttons via MeldsPanelController.
+        /// Hidden until opened. Same fixed-size ScrollArea/Viewport/Content pattern as
+        /// BuildRulesDialog: no ContentSizeFitter on the scrolling content itself (a
+        /// dynamically-sized Content was what broke rendering the first time a
+        /// scrollable meld list was tried - see BuildMeldColumn's comment), just a
+        /// generously large fixed height so even a player with many melds has room.
+        /// </summary>
+        private static (GameObject panelGo, MeldAreaView meldArea, RectTransform content) BuildMeldsDialog(
+            Transform parent, string dialogName, string titleText, MeldGroupView meldGroupPrefab)
         {
-            var section = new GameObject(headerText.Replace("'", "").Replace(" ", ""), typeof(RectTransform));
-            section.transform.SetParent(parent, false);
+            var (inner, _) = BuildDialogWindow(parent, dialogName, new Vector2(640, 600), titleText);
 
-            var sectionLayout = section.AddComponent<VerticalLayoutGroup>();
-            sectionLayout.spacing = 6;
-            // Small left inset so the header (and the meld area below it) aren't flush
-            // against the column's edge - a child's own RectTransform offsets get
-            // overwritten every layout pass while childControlWidth is true, so this has
-            // to be done via the group's own padding instead.
-            sectionLayout.padding = new RectOffset(6, 0, 0, 0);
-            sectionLayout.childControlWidth = true;
-            sectionLayout.childControlHeight = true;
-            sectionLayout.childForceExpandWidth = true;
-            sectionLayout.childForceExpandHeight = false;
+            var scrollAreaGo = new GameObject("ScrollArea", typeof(RectTransform), typeof(LayoutElement), typeof(Image));
+            scrollAreaGo.transform.SetParent(inner, false);
+            var scrollAreaLayout = scrollAreaGo.GetComponent<LayoutElement>();
+            scrollAreaLayout.preferredHeight = 460;
+            scrollAreaLayout.minHeight = 460;
+            scrollAreaGo.GetComponent<Image>().color = new Color(0, 0, 0, 0.2f);
 
-            // Clickable header - the whole label doubles as a button, via a Button whose
-            // targetGraphic is the Text itself (no separate background Image needed).
-            var header = AddLabel(section.transform, "Header", "▶ " + headerText);
-            header.fontSize = 14;
-            header.alignment = TextAnchor.MiddleLeft;
-            var headerButton = header.gameObject.AddComponent<Button>();
-            headerButton.targetGraphic = header;
+            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+            viewportGo.transform.SetParent(scrollAreaGo.transform, false);
+            StretchFull((RectTransform)viewportGo.transform);
+            // Mask needs *some* Graphic to mask with - near-transparent rather than 0
+            // alpha (0 alpha made a hover highlight invisible elsewhere in this file,
+            // same multiply-by-alpha quirk); showMaskGraphic hides it from view anyway.
+            viewportGo.GetComponent<Image>().color = new Color(1, 1, 1, 0.01f);
+            viewportGo.GetComponent<Mask>().showMaskGraphic = false;
 
-            // The meld area itself takes whatever space is left in this section, and the
-            // meld groups inside it stack vertically too - a narrow column has no room
-            // for the old side-by-side layout once a player has more than one meld.
-            // Collapsed by default (see CollapsiblePanel below) - clicking the header
-            // expands it, which also sidesteps the earlier many-melds overflow problem
-            // since it's now the player's choice when to take up that space.
-            //
-            // (A ScrollRect/Mask/Viewport version of this was tried here to handle
-            // overflow, but it made the melds stop rendering at all, which is worse than
-            // the overflow it was meant to fix - reverted to this simpler layout.)
-            var meldAreaGo = new GameObject("MeldArea", typeof(RectTransform));
-            meldAreaGo.transform.SetParent(section.transform, false);
-            var meldAreaLayoutElement = meldAreaGo.AddComponent<LayoutElement>();
-            meldAreaLayoutElement.flexibleHeight = 1;
+            // Fixed height, not a ContentSizeFitter - plenty of room for many melds,
+            // with unused space at the bottom simply not being scrolled into rather
+            // than risking the timing issue ContentSizeFitter has hit elsewhere in this
+            // Editor-build-time script (see BuildRulesDialog's matching comment).
+            var content = CreateAnchored("Content", viewportGo.transform, new Vector2(0f, 1f), new Vector2(1f, 1f),
+                new Vector2(0.5f, 1f), Vector2.zero, new Vector2(0, 2000));
 
-            var meldAreaLayout = meldAreaGo.AddComponent<VerticalLayoutGroup>();
-            meldAreaLayout.spacing = 8;
-            meldAreaLayout.childAlignment = TextAnchor.UpperCenter;
+            var contentLayout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            contentLayout.padding = new RectOffset(10, 10, 10, 10);
+            contentLayout.spacing = 10;
+            contentLayout.childAlignment = TextAnchor.UpperCenter;
             // Each meld group box has its own ContentSizeFitter sizing it to its cards
-            // (3 to 7, overlapped) - leave width alone here and just center them, rather
-            // than fighting that fitter by forcing a width from this layout group too.
-            meldAreaLayout.childControlWidth = false;
-            meldAreaLayout.childForceExpandWidth = false;
-            meldAreaLayout.childForceExpandHeight = false;
+            // (3 to 7, overlapped) - leave width/height alone here and just stack them,
+            // rather than fighting that fitter by forcing a size from this group too.
+            contentLayout.childControlWidth = false;
+            contentLayout.childControlHeight = false;
+            contentLayout.childForceExpandWidth = false;
+            contentLayout.childForceExpandHeight = false;
 
-            var meldAreaView = meldAreaGo.AddComponent<MeldAreaView>();
-            var so = new SerializedObject(meldAreaView);
-            so.FindProperty("meldGroupParent").objectReferenceValue = meldAreaGo.transform;
-            so.FindProperty("meldGroupPrefab").objectReferenceValue = meldGroupPrefab;
-            so.ApplyModifiedPropertiesWithoutUndo();
+            var meldAreaView = content.gameObject.AddComponent<MeldAreaView>();
+            var meldAreaSo = new SerializedObject(meldAreaView);
+            meldAreaSo.FindProperty("meldGroupParent").objectReferenceValue = content;
+            meldAreaSo.FindProperty("meldGroupPrefab").objectReferenceValue = meldGroupPrefab;
+            meldAreaSo.ApplyModifiedPropertiesWithoutUndo();
 
-            var collapsible = section.AddComponent<CollapsiblePanel>();
-            var collapsibleSo = new SerializedObject(collapsible);
-            collapsibleSo.FindProperty("content").objectReferenceValue = meldAreaGo;
-            collapsibleSo.FindProperty("headerLabel").objectReferenceValue = header;
-            collapsibleSo.FindProperty("headerText").stringValue = headerText;
-            collapsibleSo.FindProperty("startExpanded").boolValue = false;
-            collapsibleSo.ApplyModifiedPropertiesWithoutUndo();
-            meldAreaGo.SetActive(false);
+            var scrollRect = scrollAreaGo.AddComponent<ScrollRect>();
+            scrollRect.content = content;
+            scrollRect.viewport = (RectTransform)viewportGo.transform;
+            scrollRect.horizontal = false;
+            scrollRect.vertical = true;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.scrollSensitivity = 24f;
 
-            UnityEditor.Events.UnityEventTools.AddPersistentListener(headerButton.onClick, collapsible.ToggleClicked);
+            // Same footprint as the HUD's own buttons (e.g. About, Game Rules) - fixed
+            // 32px height, not expanded to fill whatever space is left over.
+            var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
+            buttonRow.transform.SetParent(inner, false);
+            var buttonRowLayout = buttonRow.GetComponent<LayoutElement>();
+            buttonRowLayout.preferredHeight = 32;
+            buttonRowLayout.minHeight = 32;
+            var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
 
-            return meldAreaView;
+            var close = AddButton(buttonRow.transform, "CloseButton", "Close");
+            var closeLayout = close.GetComponent<LayoutElement>();
+            closeLayout.preferredWidth = 136;
+            closeLayout.preferredHeight = 32;
+            closeLayout.minHeight = 32;
+
+            var panelGo = inner.parent.gameObject;
+            panelGo.SetActive(false);
+            return (panelGo, meldAreaView, content);
         }
 
         /// <summary>

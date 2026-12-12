@@ -69,10 +69,16 @@ namespace Canasta.Core
                 case Rank.Joker:
                     return 50;
                 case Rank.Three:
-                    // Black 3s are scored as a flat -50 penalty (see ScoringService), not by face value.
-                    // Red 3s are scored separately via RedThreeValue. This case only covers a bare
-                    // face-value lookup if one is ever needed outside scoring.
-                    return 5;
+                    // 3s are never meldable and have no generic "point value" - a black 3
+                    // left in hand/foot is a flat BlackThreePenalty, a red 3 is scored via
+                    // RedThreeValue, and neither should ALSO be counted by
+                    // ScoringService's "remainingCardValue" (player.Hand.Sum(c =>
+                    // c.PointValue) + ...) at the end of a round. Returning 5 here used to
+                    // do exactly that - double-penalizing a black 3 left in hand (-50 flat
+                    // AND -5 more via remainingCardValue) and showing a misleading "5" on
+                    // the card's point-value badge in the UI, even though a 3 can't
+                    // contribute to a meld at all.
+                    return 0;
                 default:
                     return 0;
             }

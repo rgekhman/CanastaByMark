@@ -110,13 +110,15 @@ namespace Canasta.UnityLayer
 
         // --- Low-level entry points (used internally and available for custom UI) ---
 
-        public bool OnDrawPressed()
+        /// <summary>Returns how many cards were actually drawn (0-2 - fewer than 2 if
+        /// the draw pile ran low, same as TurnController.ProcessDraw), or null if it
+        /// wasn't the Draw phase and nothing happened.</summary>
+        public int? OnDrawPressed()
         {
-            bool wasDraw = State.Phase == TurnPhase.Draw;
-            if (!wasDraw) return false;
-            _turnController.ProcessDraw();
+            if (State.Phase != TurnPhase.Draw) return null;
+            int drawn = _turnController.ProcessDraw();
             RefreshAll();
-            return true;
+            return drawn;
         }
 
         public bool OnMeld(Meld meld)
@@ -144,8 +146,22 @@ namespace Canasta.UnityLayer
 
         public void DrawButtonClicked()
         {
-            if (OnDrawPressed()) ShowStatus("Drew 2 cards.");
-            else ShowStatus("Can't draw right now - not your Draw phase.", warning: true);
+            var drawn = OnDrawPressed();
+            switch (drawn)
+            {
+                case null:
+                    ShowStatus("Can't draw right now - not your Draw phase.", warning: true);
+                    break;
+                case 0:
+                    ShowStatus("Draw pile is empty - nothing left to draw.", warning: true);
+                    break;
+                case 1:
+                    ShowStatus("Drew the last card - draw pile is now empty.");
+                    break;
+                default:
+                    ShowStatus("Drew 2 cards.");
+                    break;
+            }
         }
 
         public void MeldSelectedButtonClicked()
@@ -230,9 +246,14 @@ namespace Canasta.UnityLayer
 
         public void PickUpPileButtonClicked()
         {
+            // "Matching the top discard's rank" wasn't clear enough on its own - name
+            // the actual denomination the player needs to select, right in the message.
+            var topDiscard = State.DiscardPile.Count > 0 ? State.DiscardPile[State.DiscardPile.Count - 1] : null;
+            string denomination = topDiscard != null ? topDiscard.Rank.ToString() : "the top card's";
+
             if (_selectedCards.Count != 2)
             {
-                ShowStatus("Select the 2 matching natural cards in your hand to pick up the pile.", warning: true);
+                ShowStatus($"Select 2 natural {denomination} cards from your hand - same denomination as the top of the pile - then press Pick Up Pile.", warning: true);
                 return;
             }
 
@@ -244,7 +265,7 @@ namespace Canasta.UnityLayer
             }
             else
             {
-                ShowStatus("Can't pick up the pile - check you've melded already and both cards match the top discard's rank.", warning: true);
+                ShowStatus($"Can't pick up the pile - you need to have melded already, and both selected cards must be natural {denomination} cards (same denomination as the top of the pile).", warning: true);
             }
         }
 
@@ -265,7 +286,7 @@ namespace Canasta.UnityLayer
 
             localHandView?.SyncSelectionHighlights(_selectedCards);
             localFootView?.SyncSelectionHighlights(_selectedCards);
-            hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue));
+            hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue), _selectedCards.Count);
 
             ShowStatus($"Hint: select these {hint.Count} cards and press Meld Selected ({hint.Sum(c => c.PointValue)} pts).");
         }
@@ -296,13 +317,13 @@ namespace Canasta.UnityLayer
             if (!_selectedCards.Remove(card)) _selectedCards.Add(card);
             localHandView?.SyncSelectionHighlights(_selectedCards);
             localFootView?.SyncSelectionHighlights(_selectedCards);
-            hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue));
+            hud?.SetSelectedPoints(_selectedCards.Sum(c => c.PointValue), _selectedCards.Count);
         }
 
         private void ClearSelection()
         {
             _selectedCards.Clear();
-            hud?.SetSelectedPoints(0);
+            hud?.SetSelectedPoints(0, 0);
             // RefreshAll() (called by the On* method above) re-renders the hand/foot with
             // fresh, unselected CardViews, so no explicit highlight sync is needed here.
         }

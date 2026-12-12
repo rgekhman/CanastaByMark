@@ -18,17 +18,30 @@ namespace Canasta.Core
             _rng = rng ?? new Random();
         }
 
-        public void ProcessDraw()
+        /// <summary>
+        /// Draws up to 2 cards, same as always - the loop already stops as soon as
+        /// the draw pile runs dry, so if only 1 card is left it draws that one last
+        /// card instead of failing or leaving it behind. Returns how many top-level
+        /// draws actually happened (0-2) so callers can show an accurate message
+        /// instead of always assuming 2 (a red 3, which gets banked and silently
+        /// replaced by HandleDrawnCard, doesn't count as an extra draw here - from
+        /// the player's perspective it's still just one draw that happened to turn
+        /// into a banked bonus card).
+        /// </summary>
+        public int ProcessDraw()
         {
             if (_state.Phase != TurnPhase.Draw) throw new InvalidOperationException("Not in the Draw phase.");
 
             var player = _state.CurrentPlayer;
+            int drawsPerformed = 0;
             for (int i = 0; i < 2 && _state.DrawPile.Count > 0; i++)
             {
                 HandleDrawnCard(player, _state.DrawPile.Pop());
+                drawsPerformed++;
             }
 
             _state.Phase = TurnPhase.Meld;
+            return drawsPerformed;
         }
 
         private void HandleDrawnCard(PlayerState player, Card card)

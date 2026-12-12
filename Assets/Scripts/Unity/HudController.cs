@@ -25,6 +25,13 @@ namespace Canasta.UnityLayer
         private static readonly Color HintIdleColor = new Color(0.2f, 0.45f, 0.3f);
         private static readonly Color HintAvailableColor = new Color(0.85f, 0.65f, 0.1f);
 
+        // Discard is only ever legal with exactly one card selected - cached here
+        // (alongside the phase gate computed in Render) so SetSelectedPoints can
+        // re-apply discardButton.interactable the instant the selection changes,
+        // rather than only ever updating on the next full Render pass.
+        private bool _discardPhaseOk;
+        private int _lastSelectedCount;
+
         public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool canGoOut, bool hintAvailable, TurnPhase phase)
         {
             if (thresholdLabel != null)
@@ -55,7 +62,11 @@ namespace Canasta.UnityLayer
             if (drawButton != null) drawButton.interactable = drawPhase;
             if (pickUpButton != null) pickUpButton.interactable = drawPhase;
             if (meldButton != null) meldButton.interactable = meldPhase;
-            if (discardButton != null) discardButton.interactable = drawPhase || meldPhase;
+            // Discard's own phase gate, cached so SetDiscardInteractable (called on
+            // every selection change, not just on a full Render) can re-apply it
+            // without GameManager needing to recompute/pass the phase itself.
+            _discardPhaseOk = drawPhase || meldPhase;
+            if (discardButton != null) discardButton.interactable = _discardPhaseOk && _lastSelectedCount <= 1;
 
             if (hintButton != null)
             {
@@ -75,10 +86,16 @@ namespace Canasta.UnityLayer
             if (statusBackground != null) statusBackground.SetActive(!string.IsNullOrEmpty(message));
         }
 
-        /// <summary>Shows the combined point value of whatever hand/foot cards are currently selected.</summary>
-        public void SetSelectedPoints(int points)
+        /// <summary>Shows the combined point value of whatever hand/foot cards are currently
+        /// selected, and re-applies discardButton.interactable for the new selection count
+        /// (Discard is only ever legal with exactly one card selected) without waiting for
+        /// the next full Render pass.</summary>
+        public void SetSelectedPoints(int points, int selectedCount)
         {
             if (selectedPointsLabel != null) selectedPointsLabel.text = $"Meld points selected: {points}";
+
+            _lastSelectedCount = selectedCount;
+            if (discardButton != null) discardButton.interactable = _discardPhaseOk && selectedCount <= 1;
         }
     }
 }
