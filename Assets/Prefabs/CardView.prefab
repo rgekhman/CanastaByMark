@@ -340,3 +340,4 @@ MonoBehaviour:
   background: {fileID: 6709064282601406290}
   label: {fileID: 3784060603924172569}
   pointValueLabel: {fileID: 6368183491008899874}
+  stripedBackgroundSprite: {fileID: 21300000, guid: 65481e9222d8d514496f3a40425dd773, type: 3}

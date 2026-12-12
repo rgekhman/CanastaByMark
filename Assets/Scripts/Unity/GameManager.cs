@@ -36,6 +36,7 @@ namespace Canasta.UnityLayer
 
         [Header("Shared piles & HUD")]
         [SerializeField] private DiscardPileView discardPileView;
+        [SerializeField] private CardListView discardPileListView;
         [SerializeField] private DrawPileView drawPileView;
         [SerializeField] private HudController hud;
 
@@ -350,6 +351,7 @@ namespace Canasta.UnityLayer
 
             Card topDiscard = State.DiscardPile.Count > 0 ? State.DiscardPile[State.DiscardPile.Count - 1] : null;
             discardPileView?.Render(topDiscard, State.DiscardFrozen);
+            discardPileListView?.Render(State.DiscardPile);
             drawPileView?.Render(State.DrawPile.Count);
 
             int runningScore = ScoringService.ScoreRound(local);

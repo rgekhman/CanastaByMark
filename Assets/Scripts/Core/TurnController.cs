@@ -27,6 +27,15 @@ namespace Canasta.Core
         /// replaced by HandleDrawnCard, doesn't count as an extra draw here - from
         /// the player's perspective it's still just one draw that happened to turn
         /// into a banked bonus card).
+        ///
+        /// Deliberately does NOT fall back to the discard pile when the stock is dry:
+        /// an earlier attempt at that let a player draw the top discard card and then
+        /// discard right back, so the pile just bounced between players forever with
+        /// neither hand ever shrinking - a real deadlock with no guaranteed way to end
+        /// the round. Drawing nothing once the stock is empty keeps the simple
+        /// guarantee that every dry-stock turn costs each player a net -1 card (they
+        /// still must discard without a replacement), so someone's hand/foot is
+        /// guaranteed to empty out and end the round in finite time.
         /// </summary>
         public int ProcessDraw()
         {

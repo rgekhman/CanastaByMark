@@ -25,6 +25,10 @@ namespace Canasta.UnityLayer
         [SerializeField] private Image background;
         [SerializeField] private Text label;
         [SerializeField] private Text pointValueLabel;
+        // Diagonal-striped variant of the plain background fill, swapped in only for
+        // rank Three (CardView.Bind) - they're never meldable and scored completely
+        // differently from every other rank, so this makes that visually obvious.
+        [SerializeField] private Sprite stripedBackgroundSprite;
 
         public Card Card { get; private set; }
         public bool IsFaceDown { get; private set; }
@@ -34,6 +38,7 @@ namespace Canasta.UnityLayer
 
         private bool _selectable;
         private Color _baseColor;
+        private Sprite _plainBackgroundSprite;
 
         private static readonly Color RedColor = new Color(0.78f, 0.12f, 0.12f);
         private static readonly Color BlackColor = new Color(0.12f, 0.12f, 0.12f);
@@ -50,7 +55,14 @@ namespace Canasta.UnityLayer
             IsSelected = false;
             _baseColor = CardFaceColor;
 
-            if (background != null) background.color = _baseColor;
+            if (background != null)
+            {
+                background.color = _baseColor;
+                if (_plainBackgroundSprite == null) _plainBackgroundSprite = background.sprite;
+                background.sprite = (card.Rank == Rank.Three && stripedBackgroundSprite != null)
+                    ? stripedBackgroundSprite
+                    : _plainBackgroundSprite;
+            }
             if (label != null)
             {
                 label.gameObject.SetActive(true);
@@ -72,7 +84,12 @@ namespace Canasta.UnityLayer
             IsSelected = false;
             _baseColor = CardBackColor;
 
-            if (background != null) background.color = _baseColor;
+            if (background != null)
+            {
+                background.color = _baseColor;
+                if (_plainBackgroundSprite == null) _plainBackgroundSprite = background.sprite;
+                background.sprite = _plainBackgroundSprite;
+            }
             if (label != null) label.gameObject.SetActive(false);
             if (pointValueLabel != null) pointValueLabel.gameObject.SetActive(false);
             SetSelectable(false);
