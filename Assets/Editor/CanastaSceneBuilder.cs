@@ -576,6 +576,10 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
             var panelImage = column.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.2f);
+            // Slightly rounded corners (same sprite the HUD buttons use), rather than a
+            // flat rectangle.
+            panelImage.sprite = GetRoundedButtonSprite();
+            panelImage.type = Image.Type.Sliced;
 
             var columnLayout = column.gameObject.AddComponent<VerticalLayoutGroup>();
             columnLayout.padding = new RectOffset(8, 8, 12, 12);
@@ -801,6 +805,8 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             // turn), so the status strip matches it instead of standing out in green.
             var background = rect.gameObject.AddComponent<Image>();
             background.color = new Color(0, 0, 0, 0.35f);
+            background.sprite = GetRoundedButtonSprite();
+            background.type = Image.Type.Sliced;
 
             // Image and Text are both Graphic components, so they can't live on the
             // same GameObject (Unity throws "A GameObject can only contain one
@@ -964,6 +970,8 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
             var panelImage = rect.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.35f);
+            panelImage.sprite = GetRoundedButtonSprite();
+            panelImage.type = Image.Type.Sliced;
 
             var hlg = rect.gameObject.AddComponent<HorizontalLayoutGroup>();
             hlg.padding = new RectOffset(20, 20, 8, 8);
@@ -1005,6 +1013,8 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
             var panelImage = rect.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.35f);
+            panelImage.sprite = GetRoundedButtonSprite();
+            panelImage.type = Image.Type.Sliced;
 
             var vlg = rect.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(12, 12, 12, 12);
@@ -1494,10 +1504,14 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
         /// <summary>
         /// A small white rounded-rect mask, generated and re-imported as a 9-sliced
-        /// sprite so it stretches to any button size without distorting the corners.
-        /// No art assets in this project, so this is drawn procedurally rather than
-        /// shipped as a PNG. Regenerated on every Build Scene run (not cached), same
-        /// as the card/meld-group prefabs below, so edits here always take effect.
+        /// sprite so it stretches to any size without distorting the corners. Used for
+        /// the HUD buttons it's named for, and - tinted by each one's own background
+        /// color - for the menu panels (MeldColumn, Hud) and both status bars
+        /// (TopInfoBar, StatusBar) too, so their corners are gently rounded rather than
+        /// sharp rectangles. No art assets in this project, so this is drawn
+        /// procedurally rather than shipped as a PNG. Regenerated on every Build Scene
+        /// run (not cached), same as the card/meld-group prefabs below, so edits here
+        /// always take effect.
         /// </summary>
         private static Sprite GetRoundedButtonSprite()
         {
