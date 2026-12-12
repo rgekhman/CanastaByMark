@@ -15,11 +15,11 @@ namespace Canasta.UnityLayer
         {
             aboutPanel?.SetActive(true);
             // Read fresh every time the dialog opens, rather than caching once at
-            // startup - cheap (one SQLite lookup) and means a config edit shows up
+            // startup - cheap (one small text file) and means a config edit shows up
             // without needing a restart.
             if (versionLabel != null)
             {
-                versionLabel.text = "Version " + ConfigDatabase.GetValue("version", "unknown");
+                versionLabel.text = "Version " + GameConfig.GetValue("version", "unknown");
             }
         }
 

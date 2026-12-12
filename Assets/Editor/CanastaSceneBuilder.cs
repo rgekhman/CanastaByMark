@@ -228,6 +228,15 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             BindButton(hud.transform, "AboutButton", aboutController.AboutButtonClicked);
             BindButton(aboutPanel.panelGo.transform, "Inner/ButtonRow/CloseAboutButton", aboutController.CloseClicked);
 
+            var exitConfirmPanel = BuildExitConfirmDialog(canvas.transform);
+            var exitGameController = hud.gameObject.AddComponent<ExitGameConfirmController>();
+            var exitGameSo = new SerializedObject(exitGameController);
+            exitGameSo.FindProperty("confirmPanel").objectReferenceValue = exitConfirmPanel;
+            exitGameSo.ApplyModifiedPropertiesWithoutUndo();
+            BindButton(hud.transform, "ExitGameButton", exitGameController.ExitGameButtonClicked);
+            BindButton(exitConfirmPanel.transform, "Inner/ButtonRow/YesButton", exitGameController.YesClicked);
+            BindButton(exitConfirmPanel.transform, "Inner/ButtonRow/NoButton", exitGameController.NoClicked);
+
             var rulesPanel = BuildRulesDialog(canvas.transform);
             var rulesController = hud.gameObject.AddComponent<RulesPanelController>();
             var rulesSo = new SerializedObject(rulesController);
@@ -407,6 +416,7 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             so.FindProperty("label").objectReferenceValue = label;
             so.FindProperty("pointValueLabel").objectReferenceValue = pointValueLabel;
             so.FindProperty("stripedBackgroundSprite").objectReferenceValue = GetStripedCardFillSprite();
+            so.FindProperty("cardBackSprite").objectReferenceValue = GetCardBackSprite();
             so.ApplyModifiedPropertiesWithoutUndo();
 
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, CardViewPrefabPath);
@@ -782,8 +792,10 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             // Top-anchored, sitting just below the TopInfoBar (which is anchored at
             // (0,-8) with height 44, so its bottom edge is 52px down from the top).
             // Taller than before (44 instead of 32) to fit the larger status text.
+            // -32 width (not 0), same as TopInfoBar above, for the same 16px-each-side
+            // margin instead of running edge-to-edge.
             var rect = CreateAnchored("StatusBar", parent, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(0, -56), new Vector2(0, 44));
+                new Vector2(0.5f, 1f), new Vector2(0, -56), new Vector2(-32, 44));
 
             // Same translucent-black background as the top info bar (score/threshold/
             // turn), so the status strip matches it instead of standing out in green.
@@ -819,13 +831,16 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         {
             // Same size (96x134) and rounded-card shape as the actual CardView prefab
             // (see BuildCardViewPrefab) so this reads as a face-down stack of cards,
-            // not a plain green placeholder, matching the discard pile's top card.
+            // not a plain placeholder, matching the discard pile's top card. Uses the
+            // same white/light-purple striped card-back texture as opponent cards
+            // (CardView.cardBackSprite) rather than a flat color, so it's visually the
+            // same "card back" as everywhere else in the game.
             var rect = CreateAnchored("DrawPile", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f), new Vector2(-120, 0), new Vector2(96, 134));
 
             var image = rect.gameObject.AddComponent<Image>();
-            image.color = new Color(0.16f, 0.4f, 0.26f);
-            image.sprite = GetRoundedCardFillSprite();
+            image.color = Color.white; // neutral tint - the stripe colors are baked into the sprite itself
+            image.sprite = GetCardBackSprite();
             image.type = Image.Type.Sliced;
 
             var outlineGo = new GameObject("Outline", typeof(RectTransform), typeof(Image));
@@ -842,7 +857,10 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             StretchFull((RectTransform)countGo.transform);
             var countText = countGo.GetComponent<Text>();
             countText.alignment = TextAnchor.MiddleCenter;
-            countText.color = Color.white;
+            // Black (not white) - the old solid dark-green fill read fine with white
+            // text, but white text disappears against the new white/light-purple
+            // striped background.
+            countText.color = Color.black;
             countText.fontStyle = FontStyle.Bold;
             countText.fontSize = 20;
             countText.font = GetDefaultFont();
@@ -939,8 +957,10 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         /// </summary>
         private static (Text threshold, Text score, Text turn, Text selectedPoints) BuildTopInfoBar(Transform parent)
         {
+            // -32 width (not 0) so the bar sits 16px in from both screen edges, matching
+            // MeldColumn/Hud's 16px side margins, instead of running edge-to-edge.
             var rect = CreateAnchored("TopInfoBar", parent, new Vector2(0f, 1f), new Vector2(1f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(0, -8), new Vector2(0, 44));
+                new Vector2(0.5f, 1f), new Vector2(0, -8), new Vector2(-32, 44));
 
             var panelImage = rect.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.35f);
@@ -979,8 +999,9 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             // info bar instead). Anchored to the right edge, vertically centered - the
             // ContentSizeFitter grows the rect symmetrically up/down from that center
             // pivot as buttons are added, so it stays put in the middle of the screen.
+            // 16px off the right edge, matching MeldColumn's 16px off the left edge.
             var rect = CreateAnchored("Hud", parent, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(1f, 0.5f), new Vector2(-8, 0), new Vector2(160, 220));
+                new Vector2(1f, 0.5f), new Vector2(-16, 0), new Vector2(160, 220));
 
             var panelImage = rect.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.35f);
@@ -1011,6 +1032,7 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var hintButton = AddButton(rect, "HintButton", "Hint");
             var gameRulesButton = AddButton(rect, "GameRulesButton", "Game Rules");
             var aboutButton = AddButton(rect, "AboutButton", "About");
+            var exitGameButton = AddButton(rect, "ExitGameButton", "Exit Game");
 
             var hud = rect.gameObject.AddComponent<HudController>();
             var so = new SerializedObject(hud);
@@ -1145,6 +1167,50 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         }
 
         /// <summary>
+        /// Centered "Exit Game / Are you sure?" popup with Yes/No, hidden until the
+        /// HUD's Exit Game button is clicked. Same layout as BuildConfirmDialog above
+        /// (a separate panel, not a reuse of it, so New Game and Exit Game can each be
+        /// open/closed independently without fighting over one shared GameObject).
+        /// </summary>
+        private static GameObject BuildExitConfirmDialog(Transform parent)
+        {
+            var (inner, _) = BuildDialogWindow(parent, "ExitGameConfirmPanel", new Vector2(420, 230), "Exit Game");
+
+            var label = AddLabel(inner, "Message", "Are you sure you want to exit?");
+            label.alignment = TextAnchor.MiddleCenter;
+            label.fontStyle = FontStyle.Normal;
+            label.fontSize = 16;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.GetComponent<LayoutElement>().preferredHeight = 60;
+
+            var buttonRow = new GameObject("ButtonRow", typeof(RectTransform), typeof(LayoutElement));
+            buttonRow.transform.SetParent(inner, false);
+            var buttonRowLayout = buttonRow.GetComponent<LayoutElement>();
+            buttonRowLayout.preferredHeight = 32;
+            buttonRowLayout.minHeight = 32;
+            var hlg = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 20;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            var yes = AddButton(buttonRow.transform, "YesButton", "Yes");
+            var yesLayout = yes.GetComponent<LayoutElement>();
+            yesLayout.preferredWidth = 136;
+            yesLayout.preferredHeight = 32;
+            var no = AddButton(buttonRow.transform, "NoButton", "No");
+            var noLayout = no.GetComponent<LayoutElement>();
+            noLayout.preferredWidth = 136;
+            noLayout.preferredHeight = 32;
+
+            var panelGo = inner.parent.gameObject;
+            panelGo.SetActive(false);
+            return panelGo;
+        }
+
+        /// <summary>
         /// Centered About popup, hidden until the HUD's About button is clicked.
         /// Parented to the canvas for the same reason as the confirm dialog above.
         /// </summary>
@@ -1175,8 +1241,8 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             contact2.GetComponent<LayoutElement>().preferredHeight = 24;
 
             // Placeholder text until AboutPanelController.AboutButtonClicked reads the
-            // real value from tblConfigs (Assets/StreamingAssets/canasta.db) and
-            // overwrites it - see ConfigDatabase.
+            // real value from Assets/StreamingAssets/canasta.config and overwrites it
+            // - see GameConfig.
             var version = AddLabel(inner, "AboutVersion", "Version");
             version.alignment = TextAnchor.MiddleCenter;
             version.fontStyle = FontStyle.Normal;
@@ -1503,10 +1569,11 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
         /// <summary>Same rounded-rect shape as GetRoundedCardFillSprite, but with
         /// diagonal white/light-gray stripes baked into the fill instead of a flat
-        /// color. CardView swaps a card's background to this sprite only for rank
-        /// Three - they're never meldable (see GameRules.PointValue) and scored
-        /// completely differently from every other rank, so this makes that visually
-        /// obvious at a glance instead of relying on the player to remember the rule.</summary>
+        /// color. CardView swaps a card's background to this sprite for rank Three -
+        /// they're never meldable (see GameRules.PointValue) and scored completely
+        /// differently from every other rank, so this makes that visually obvious at a
+        /// glance instead of relying on the player to remember the rule - and for every
+        /// face-down card back, tinted by CardBackColor there instead of white.</summary>
         private static Sprite GetStripedCardFillSprite()
         {
             const int size = 48;
@@ -1516,6 +1583,30 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var stripeColorB = new Color(0.8f, 0.8f, 0.78f);
 
             return BuildAndImportSprite("Assets/Generated/StripedCardFill.png", radius, (x, y) =>
+            {
+                float a = RoundedRectAlpha(x, y, size, size, radius);
+                bool evenStripe = ((x + y) / stripeWidth) % 2 == 0;
+                var rgb = evenStripe ? stripeColorA : stripeColorB;
+                return new Color(rgb.r, rgb.g, rgb.b, a);
+            }, size);
+        }
+
+        /// <summary>Same rounded-rect shape again, diagonal white/light-purple stripes
+        /// this time - the face-down card back (CardView.BindFaceDown), used for the
+        /// opponent's hand and any hidden foot. A separate sprite from
+        /// GetStripedCardFillSprite above (rather than the same texture re-tinted)
+        /// because these colors need to be baked in: a plain Image tint multiplies the
+        /// existing gray/white stripe colors rather than replacing them, so it can
+        /// shift that sprite's brightness but never turn it purple.</summary>
+        private static Sprite GetCardBackSprite()
+        {
+            const int size = 48;
+            const int radius = 10;
+            const int stripeWidth = 6;
+            var stripeColorA = new Color(1f, 1f, 1f);
+            var stripeColorB = new Color(0.78f, 0.64f, 0.92f);
+
+            return BuildAndImportSprite("Assets/Generated/CardBackFill.png", radius, (x, y) =>
             {
                 float a = RoundedRectAlpha(x, y, size, size, radius);
                 bool evenStripe = ((x + y) / stripeWidth) % 2 == 0;

@@ -25,10 +25,17 @@ namespace Canasta.UnityLayer
         [SerializeField] private Image background;
         [SerializeField] private Text label;
         [SerializeField] private Text pointValueLabel;
-        // Diagonal-striped variant of the plain background fill, swapped in only for
-        // rank Three (CardView.Bind) - they're never meldable and scored completely
-        // differently from every other rank, so this makes that visually obvious.
+        // Diagonal gray/white-striped variant of the plain background fill, swapped in
+        // only for rank Three (CardView.Bind) - they're never meldable and scored
+        // completely differently from every other rank, so this makes that visually
+        // obvious.
         [SerializeField] private Sprite stripedBackgroundSprite;
+        // Diagonal white/light-purple striped card-back texture, swapped in for every
+        // face-down card (CardView.BindFaceDown) - a separate sprite (rather than
+        // retinting stripedBackgroundSprite above) because its stripe colors are baked
+        // into the texture itself, and a plain Image tint can't turn a gray/white
+        // stripe into a white/purple one.
+        [SerializeField] private Sprite cardBackSprite;
 
         public Card Card { get; private set; }
         public bool IsFaceDown { get; private set; }
@@ -44,7 +51,9 @@ namespace Canasta.UnityLayer
         private static readonly Color BlackColor = new Color(0.12f, 0.12f, 0.12f);
         private static readonly Color WildColor = new Color(0.07f, 0.35f, 0.75f);
         private static readonly Color CardFaceColor = Color.white;
-        private static readonly Color CardBackColor = new Color(0.16f, 0.4f, 0.26f);
+        // White tint (not a tinting color at all) - cardBackSprite's white/light-purple
+        // stripes are baked into the texture, so the tint just needs to stay neutral.
+        private static readonly Color CardBackColor = Color.white;
         private static readonly Color SelectedTint = new Color(1f, 0.85f, 0.3f);
 
         /// <summary>Binds a face-up card: background turns white, label shows rank + suit.</summary>
@@ -88,7 +97,7 @@ namespace Canasta.UnityLayer
             {
                 background.color = _baseColor;
                 if (_plainBackgroundSprite == null) _plainBackgroundSprite = background.sprite;
-                background.sprite = _plainBackgroundSprite;
+                background.sprite = cardBackSprite != null ? cardBackSprite : _plainBackgroundSprite;
             }
             if (label != null) label.gameObject.SetActive(false);
             if (pointValueLabel != null) pointValueLabel.gameObject.SetActive(false);
