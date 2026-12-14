@@ -70,29 +70,83 @@ namespace Canasta.UnityLayer
             StartNewGame();
         }
 
+        /// <summary>Starts a brand-new game: fresh players, scores reset to 0 for
+        /// everyone. Use StartNextRound (below) instead when a round just ended and
+        /// the same game should continue - per Roman's request, scores accumulate
+        /// across rounds within a game and must NOT reset until an actual new game.</summary>
         public void StartNewGame()
+        {
+            var freshPlayers = new List<PlayerState>();
+            for (int i = 0; i < playerCount; i++)
+            {
+                freshPlayers.Add(new PlayerState
+                {
+                    // Explicit per Roman's request ("new game scores start at 0 for
+                    // all players") - redundant with C#'s own int default, but states
+                    // the intent plainly rather than relying on that default silently
+                    // doing the right thing. StartNextRound below deliberately does
+                    // NOT do this - that's the whole difference between the two.
+                    TotalScore = 0
+                    // AvailableMeldThresholds isn't set here - PlayerState's own field
+                    // initializer already gives a brand-new player the full token set
+                    // (50/90/120/150/180). MeldThreshold itself (this round's drawn
+                    // token) is assigned below in DealRound, not here.
+                });
+            }
+
+            DealRound(freshPlayers, roundNumber: 1);
+        }
+
+        /// <summary>Continues the current game into its next round: same players,
+        /// same accumulated TotalScore and HasAchievedWildCanastaEver (that's a
+        /// whole-game flag, not a per-round one) carried forward - only the per-round
+        /// play state (hand, foot, melds, this round's meld threshold, etc.) is reset
+        /// by dealing a fresh shuffled deck. Scheduled automatically a few seconds
+        /// after AnnounceRoundResult shows who won the round that just ended.</summary>
+        private void StartNextRound()
+        {
+            if (State == null) return;
+
+            var carriedPlayers = State.Players.Select(p => new PlayerState
+            {
+                TotalScore = p.TotalScore,
+                HasAchievedWildCanastaEver = p.HasAchievedWildCanastaEver,
+                // Carried forward, not reset - this is the whole point of the token
+                // system (a used token stays spent across rounds within a game). New
+                // list instance so the next round's spend/refill doesn't mutate the
+                // previous round's PlayerState object.
+                AvailableMeldThresholds = new List<int>(p.AvailableMeldThresholds)
+            }).ToList();
+
+            DealRound(carriedPlayers, roundNumber: State.RoundNumber + 1);
+        }
+
+        /// <summary>Shared dealing logic for both StartNewGame and StartNextRound - the
+        /// only difference between them is what TotalScore/HasAchievedWildCanastaEver
+        /// the incoming PlayerState list already carries.</summary>
+        private void DealRound(List<PlayerState> players, int roundNumber)
         {
             CancelInvoke(nameof(PlayOpponentTurn));
             CancelInvoke(nameof(ClearStatus));
+            CancelInvoke(nameof(StartNextRound));
             _aiTurnScheduled = false;
 
             _rng = new System.Random();
-            State = new GameState();
+            State = new GameState { RoundNumber = roundNumber };
             _selectedCards.Clear();
 
-            var deck = DeckBuilder.BuildShuffledDeck(playerCount, _rng);
-
-            for (int i = 0; i < playerCount; i++)
-            {
-                var player = new PlayerState
-                {
-                    MeldThreshold = GameRules.InitialMeldThreshold
-                };
-                State.Players.Add(player);
-            }
+            var deck = DeckBuilder.BuildShuffledDeck(players.Count, _rng);
+            State.Players.AddRange(players);
 
             foreach (var player in State.Players)
             {
+                // This round's meld-threshold token: a random draw from whatever this
+                // player still has left in their pool (per Roman's request - every
+                // player, human and AI alike, draws the same way). TurnController.
+                // TryMeld spends the token - and refills the pool if that empties it
+                // - the moment it's actually used for a successful initial meld.
+                player.MeldThreshold = player.AvailableMeldThresholds[_rng.Next(player.AvailableMeldThresholds.Count)];
+
                 player.Hand.AddRange(deck.GetRange(0, GameRules.HandSize));
                 deck.RemoveRange(0, GameRules.HandSize);
 
@@ -109,6 +163,24 @@ namespace Canasta.UnityLayer
             _turnController = new TurnController(State, _rng);
 
             RefreshAll();
+            AnnounceMeldThresholds();
+        }
+
+        /// <summary>Announces, in the status bar, every player's freshly-drawn meld
+        /// threshold for the round that was just dealt (per Roman's request). Called
+        /// once per round, right after DealRound assigns each player's
+        /// PlayerState.MeldThreshold.</summary>
+        private void AnnounceMeldThresholds()
+        {
+            var local = State.Players[0];
+            if (State.Players.Count < 2)
+            {
+                ShowStatus($"Round {State.RoundNumber} - you need {local.MeldThreshold} to meld.");
+                return;
+            }
+
+            var opponent = State.Players[1];
+            ShowStatus($"Round {State.RoundNumber} - you need {local.MeldThreshold} to meld, opponent needs {opponent.MeldThreshold}.");
         }
 
         // --- Low-level entry points (used internally and available for custom UI) ---
@@ -188,7 +260,8 @@ namespace Canasta.UnityLayer
 
             if (OnMeld(meld))
             {
-                ShowStatus($"Melded {meld.Cards.Count} cards ({meld.Type}).");
+                if (State.Phase == TurnPhase.RoundOver) AnnounceRoundResult();
+                else ShowStatus($"Melded {meld.Cards.Count} cards ({meld.Type}).");
                 ClearSelection();
             }
             else
@@ -221,10 +294,18 @@ namespace Canasta.UnityLayer
             var card = _selectedCards.First();
             if (OnDiscard(card))
             {
-                if (local.HandAndFootEmpty && !local.HasGoneOut)
+                if (State.Phase == TurnPhase.RoundOver)
                 {
-                    // Empty hand/foot alone doesn't end the round - per the house rules,
-                    // going out also needs a Clean, Dirty and Wild Canasta already melded.
+                    AnnounceRoundResult();
+                }
+                else if (local.HandAndFootEmpty && !local.HasGoneOut)
+                {
+                    // Reaching here (rather than RoundOver above) means hand/foot are
+                    // empty but the draw pile still has cards - the one case the "out
+                    // of cards + empty pickup pile" round-over rule doesn't cover, so
+                    // the round is technically still stuck rather than over. Rare in
+                    // practice; flagged to Roman separately rather than silently
+                    // widened to also end the round here.
                     bool hasClean = local.Melds.Any(m => m.Type == MeldType.CleanCanasta);
                     bool hasDirty = local.Melds.Any(m => m.Type == MeldType.DirtyCanasta);
                     bool hasWild = local.Melds.Any(m => m.Type == MeldType.WildCanasta);
@@ -314,6 +395,45 @@ namespace Canasta.UnityLayer
             hud?.SetStatus(string.Empty);
         }
 
+        // How long the round-result message stays up before the next round is dealt
+        // automatically - long enough to read, short enough that a long multi-round
+        // game doesn't stall waiting on a click that was never going to come (there's
+        // no "Next Round" button; this class only has New Game, which resets scores
+        // and would be the wrong thing to reach for between rounds of the same game).
+        private const float NextRoundDelaySeconds = 4f;
+
+        /// <summary>Shown exactly once, right when a round transitions into RoundOver
+        /// (via the go-out path or the new "out of cards, pickup pile empty" rule -
+        /// see TurnController.EndRound) - compares each player's cumulative
+        /// PlayerState.TotalScore, which EndRound has just updated for this round, and
+        /// declares the higher one the winner. 2-player only, matching the rest of
+        /// this class's existing assumption (see the class doc comment). Also queues
+        /// up the next round (StartNextRound) - this is a long, multi-round game per
+        /// Roman's request, not a single hand that just stops here.</summary>
+        private void AnnounceRoundResult()
+        {
+            var local = State.Players[0];
+            string result;
+            if (State.Players.Count < 2)
+            {
+                result = $"Round over. Score: {local.TotalScore}.";
+            }
+            else
+            {
+                var opponent = State.Players[1];
+                if (local.TotalScore > opponent.TotalScore)
+                    result = $"Round over - you win, {local.TotalScore} to {opponent.TotalScore}!";
+                else if (opponent.TotalScore > local.TotalScore)
+                    result = $"Round over - opponent wins, {opponent.TotalScore} to {local.TotalScore}.";
+                else
+                    result = $"Round over - it's a tie at {local.TotalScore} points!";
+            }
+
+            ShowStatus($"{result} Dealing round {State.RoundNumber + 1}...");
+            CancelInvoke(nameof(StartNextRound));
+            Invoke(nameof(StartNextRound), NextRoundDelaySeconds);
+        }
+
         // --- Selection state (drives button enablement / highlight; see CardView) ---
 
         private void HandleLocalCardClicked(Card card)
@@ -344,9 +464,10 @@ namespace Canasta.UnityLayer
 
             var local = State.Players[0];
             localHandView?.Render(local.Hand);
-            // Same grouping/order as the main hand row (Ace high down to Three, wilds
-            // last) rather than raw hand order, now that this dialog shows everything.
-            allHandCardsListView?.Render(HandView.OrderByDenominationDescending(local.Hand));
+            // Same grouping/order as the main hand row (count descending, ties broken
+            // by denomination) rather than raw hand order, now that this dialog shows
+            // everything.
+            allHandCardsListView?.Render(HandView.OrderByCountThenDenomination(local.Hand));
             localFootView?.Render(local);
             localMeldArea?.Render(local.Melds);
 
@@ -357,7 +478,7 @@ namespace Canasta.UnityLayer
                 var opponent = State.Players[1];
                 opponentHandView?.Render(opponent.Hand);
                 opponentMeldArea?.Render(opponent.Melds);
-                opponentScore = ScoringService.ScoreRound(opponent);
+                opponentScore = ScoringService.EarnedPointsSoFar(opponent);
                 opponentMeldedCount = opponent.Melds.Sum(m => m.Cards.Count);
             }
 
@@ -366,7 +487,10 @@ namespace Canasta.UnityLayer
             discardPileListView?.Render(State.DiscardPile);
             drawPileView?.Render(State.DrawPile.Count);
 
-            int runningScore = ScoringService.ScoreRound(local);
+            // Live HUD display only - deliberately not the full ScoreRound (see
+            // ScoringService.EarnedPointsSoFar's doc comment), so a freshly dealt
+            // round reads 0 instead of a large negative unmelded-cards deficit.
+            int runningScore = ScoringService.EarnedPointsSoFar(local);
             bool isLocalTurn = State.CurrentPlayer == local;
             // More cards than fit in the main hand row's single line - the "All Cards
             // In My Hand" button is the only way to reach the rest (HandView now caps
@@ -374,7 +498,7 @@ namespace Canasta.UnityLayer
             bool handOverflowing = localHandView != null && local.Hand.Count > localHandView.CardsPerRowAtFullSize();
             bool hintAvailable = isLocalTurn && State.Phase == TurnPhase.Meld
                                   && MeldFinder.FindAnyLegalMeld(local) != null;
-            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, handOverflowing, hintAvailable, State.Phase);
+            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, handOverflowing, hintAvailable, State.Phase, State.RoundNumber);
 
             MaybeScheduleOpponentTurn(local);
         }
@@ -398,7 +522,8 @@ namespace Canasta.UnityLayer
             if (State.CurrentPlayer == State.Players[0]) return; // became local's turn some other way
 
             SimpleOpponentAi.PlayTurn(State, _turnController);
-            ShowStatus("Opponent played their turn.");
+            if (State.Phase == TurnPhase.RoundOver) AnnounceRoundResult();
+            else ShowStatus("Opponent played their turn.");
             RefreshAll();
         }
     }

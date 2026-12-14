@@ -424,6 +424,13 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             pointValueLabel.color = new Color(0.35f, 0.35f, 0.35f);
             pointValueLabel.font = GetDefaultFont();
 
+            // "Canasta By Mark" watermark over the face-down back, 50% opacity (see
+            // GetCardBackLogoSprite). Sits above the outline, below the (face-up-only)
+            // label/point-value text, and starts hidden - CardView.Bind/BindFaceDown
+            // toggle it based on which side is showing.
+            var cardBackLogoImage = AddCardBackLogoOverlay(root.transform);
+            cardBackLogoImage.gameObject.SetActive(false);
+
             var cardView = root.AddComponent<CardView>();
             var so = new SerializedObject(cardView);
             so.FindProperty("background").objectReferenceValue = background;
@@ -431,6 +438,7 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             so.FindProperty("pointValueLabel").objectReferenceValue = pointValueLabel;
             so.FindProperty("stripedBackgroundSprite").objectReferenceValue = GetStripedCardFillSprite();
             so.FindProperty("cardBackSprite").objectReferenceValue = GetCardBackSprite();
+            so.FindProperty("cardBackLogo").objectReferenceValue = cardBackLogoImage;
             so.ApplyModifiedPropertiesWithoutUndo();
 
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, CardViewPrefabPath);
@@ -609,6 +617,16 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             var opponentHeader = BuildMeldColumnHeader(column, "Opponent's melds");
             var localHeader = BuildMeldColumnHeader(column, "My melds");
             var discardPileHeader = BuildMeldColumnHeader(column, "Discard Pile");
+            // Hidden per Roman's request - the discard pile's top card is already
+            // visible on the table (DiscardPileView), so this button (which opened a
+            // dialog listing every discarded card) isn't shown. Left wired up below
+            // (OpenClicked still attached) rather than deleted, so it's a one-line
+            // revert if it needs to come back. The VerticalLayoutGroup above skips
+            // inactive children automatically, so the column just has one less button
+            // and a bit of empty space where this used to sit - not re-sized to
+            // compensate, since that's a cosmetic tweak better judged by eye in the
+            // Editor than guessed at blind.
+            discardPileHeader.gameObject.SetActive(false);
             var allCardsHeader = BuildMeldColumnHeader(column, "All Cards In My Hand");
             // Pulses (via PulsingButton, same component the Draw button uses) once
             // HudController enables it - i.e. once the hand has overflowed the main
@@ -963,15 +981,29 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             outlineImage.color = Color.black;
             outlineImage.raycastTarget = false;
 
+            // Same "Canasta By Mark" watermark as every other face-down card back -
+            // the draw pile always shows a back, so no show/hide toggle needed here.
+            AddCardBackLogoOverlay(rect);
+
+            // Below the card, not overlaid on it (per Roman's request) - previously
+            // stretched full over the card face, which also meant it was competing
+            // with the card-back watermark (AddCardBackLogoOverlay above) for the same
+            // space. Anchored to the pile's bottom-center edge, pivoted so it grows
+            // downward away from the card instead of through it - same pattern
+            // BuildPileCaption below uses for the "Pickup pile" side caption.
             var countGo = new GameObject("Count", typeof(RectTransform), typeof(Text));
             countGo.transform.SetParent(rect, false);
-            StretchFull((RectTransform)countGo.transform);
+            var countRect = (RectTransform)countGo.transform;
+            countRect.anchorMin = new Vector2(0.5f, 0f);
+            countRect.anchorMax = new Vector2(0.5f, 0f);
+            countRect.pivot = new Vector2(0.5f, 1f);
+            countRect.anchoredPosition = new Vector2(0, -6);
+            countRect.sizeDelta = new Vector2(96, 24);
             var countText = countGo.GetComponent<Text>();
             countText.alignment = TextAnchor.MiddleCenter;
-            // Black (not white) - the old solid dark-green fill read fine with white
-            // text, but white text disappears against the new white/light-purple
-            // striped background.
-            countText.color = Color.black;
+            // White again now that it's on the dark green table instead of on the
+            // card face itself - matches BuildPileCaption's caption color.
+            countText.color = Color.white;
             countText.fontStyle = FontStyle.Bold;
             countText.fontSize = 20;
             countText.font = GetDefaultFont();
@@ -1730,6 +1762,63 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
                 var rgb = evenStripe ? stripeColorA : stripeColorB;
                 return new Color(rgb.r, rgb.g, rgb.b, a);
             }, size);
+        }
+
+        // Source artwork for the card-back watermark - a real (non-procedural) asset
+        // checked into the project, unlike every other sprite in this file.
+        private const string CardBackLogoPath = "Assets/Art/CardBackLogo.png";
+
+        /// <summary>Loads CardBackLogo.png as a plain (non-sliced) sprite, forcing the
+        /// texture-import settings it needs (Sprite type, alpha preserved, no 9-slicing
+        /// - unlike the procedural sprites above, this one has real detail that 9-slice
+        /// stretching would distort) every time Build Scene runs, same as the
+        /// procedurally generated sprites are re-imported on every run.</summary>
+        private static Sprite GetCardBackLogoSprite()
+        {
+            if (!File.Exists(CardBackLogoPath))
+            {
+                Debug.LogWarning($"CanastaSceneBuilder: {CardBackLogoPath} not found - " +
+                    "card backs will show without the watermark. Drop the logo PNG there and re-run Build Scene.");
+                return null;
+            }
+
+            AssetDatabase.ImportAsset(CardBackLogoPath, ImportAssetOptions.ForceUpdate);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(CardBackLogoPath);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.mipmapEnabled = false;
+            importer.alphaIsTransparency = true;
+            importer.SaveAndReimport();
+
+            return AssetDatabase.LoadAssetAtPath<Sprite>(CardBackLogoPath);
+        }
+
+        /// <summary>Adds the "Canasta By Mark" watermark as a child Image, inset a few
+        /// pixels from the card edge and tinted to 90% alpha (10% transparent) per
+        /// Roman's request - sits
+        /// on top of whatever's already in `parent` (so add it after the background/
+        /// outline, before any text that should stay readable over it). The source
+        /// artwork's own transparent background is preserved - this tint multiplies
+        /// the PNG's existing per-pixel alpha, it doesn't flatten it to a uniform box.</summary>
+        private static Image AddCardBackLogoOverlay(Transform parent)
+        {
+            var go = new GameObject("CardBackLogo", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var logoRect = (RectTransform)go.transform;
+            logoRect.anchorMin = Vector2.zero;
+            logoRect.anchorMax = Vector2.one;
+            logoRect.offsetMin = new Vector2(8, 8);
+            logoRect.offsetMax = new Vector2(-8, -8);
+
+            var image = go.GetComponent<Image>();
+            image.sprite = GetCardBackLogoSprite();
+            image.preserveAspect = true;
+            // 10% transparent = 90% opaque.
+            image.color = new Color(1f, 1f, 1f, 0.9f);
+            image.raycastTarget = false;
+
+            return image;
         }
 
         /// <summary>Shared plumbing for the procedurally-drawn UI sprites in this file:

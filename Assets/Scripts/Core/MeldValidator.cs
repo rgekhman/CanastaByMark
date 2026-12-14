@@ -22,11 +22,32 @@ namespace Canasta.Core
             var naturals = cards.Where(c => !c.IsWild).ToList();
             var wilds = cards.Where(c => c.IsWild).ToList();
 
+            // 3s are never meldable (see GameRules.PointValue's comment, and
+            // MeldFinder's hint logic, which already excludes them) - a black 3 is a
+            // flat penalty if left in hand/foot, a red 3 is an automatic bonus banked
+            // the moment it's drawn, and neither is a card a player ever holds onto to
+            // meld deliberately. This was previously only documented, not actually
+            // enforced here: nothing stopped a player from selecting 3+ Threes (or a
+            // Three mixed with wilds) and melding them, since the generic
+            // same-rank check below has no special case for rank Three.
+            if (naturals.Any(c => c.Rank == Rank.Three))
+                throw new InvalidOperationException("3s can never be melded.");
+
             if (naturals.Count == 0)
             {
+                // All wild cards can meld (per Roman's request) - a wild-only group of
+                // 7+ is still the special Wild Canasta (big bonus, see GameRules.
+                // WildCanastaBonus), but a smaller all-wild group (3-6 cards) is now a
+                // legal Basic meld too, same minimum size as any other meld, rather
+                // than being rejected outright. BasisRank stays null for both - no
+                // natural rank to anchor it to - which the rest of the codebase already
+                // had to handle for the 7+ Wild Canasta case, so nothing downstream
+                // (scoring, meld-group labeling) needed to change for this.
                 if (cards.Count >= GameRules.CanastaSize)
                     return (MeldType.WildCanasta, null);
-                throw new InvalidOperationException("A wild-only group must be a full 7-card Wild Canasta.");
+                if (cards.Count >= GameRules.MinBasicMeldSize)
+                    return (MeldType.Basic, null);
+                throw new InvalidOperationException("A meld needs at least 3 cards.");
             }
 
             var rank = naturals[0].Rank;

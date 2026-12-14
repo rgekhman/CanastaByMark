@@ -40,13 +40,20 @@ namespace Canasta.UnityLayer
             return DisplayRankOrder.Length;
         }
 
-        /// <summary>Groups and sorts by denomination, descending (Ace high down
-        /// through Three), with the wild Twos and Jokers pushed to the end since
-        /// they aren't part of any one rank's group - the same order the local hand
-        /// row displays in. Public/static so other views (the "All Cards In My Hand"
-        /// dialog) can match it exactly instead of duplicating the rank order.</summary>
-        public static List<Card> OrderByDenominationDescending(IEnumerable<Card> cards) =>
-            cards.OrderBy(c => DisplayRankIndex(c.Rank)).ThenBy(c => (int)c.Suit).ToList();
+        /// <summary>Groups cards by rank, then orders the groups by how many of that
+        /// rank are held, descending, with ties broken by denomination (Ace high down
+        /// through Three, Two/Joker last) - e.g. AAAA, JJJJ, KKK, 10-10-10, 6-6, 2-2, 3
+        /// (per Roman's request). Wild Twos/Jokers are no longer pulled out to the end
+        /// as a block - they're just another rank group, sorted into place by their
+        /// own count like everything else. Public/static so other views (the "All
+        /// Cards In My Hand" dialog) can match it exactly instead of duplicating the
+        /// rank order.</summary>
+        public static List<Card> OrderByCountThenDenomination(IEnumerable<Card> cards) =>
+            cards.GroupBy(c => c.Rank)
+                 .OrderByDescending(g => g.Count())
+                 .ThenBy(g => DisplayRankIndex(g.Key))
+                 .SelectMany(g => g.OrderBy(c => (int)c.Suit))
+                 .ToList();
 
         // Overlap pitch between fanned cards in a row, at full (100%) scale.
         private const float HorizontalSpacing = -20f;
@@ -64,7 +71,7 @@ namespace Canasta.UnityLayer
 
             // Only the face-up (local) hand needs grouping - the opponent's hand is
             // rendered as card backs, so sorting it would be wasted work.
-            var cards = faceDown ? hand.ToList() : OrderByDenominationDescending(hand);
+            var cards = faceDown ? hand.ToList() : OrderByCountThenDenomination(hand);
             if (cards.Count == 0) return;
 
             var containerRect = (RectTransform)cardSlotParent;

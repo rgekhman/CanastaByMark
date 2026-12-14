@@ -10,11 +10,11 @@ namespace Canasta.Core
     public static class GameRules
     {
         // The source rules doc just lists these five numbers with no attached rule for
-        // which one applies when - confirmed with Mark there's no score-bracket (or
-        // other) mechanism behind them. So every player uses a single flat value,
-        // every game, rather than picking amongst the five.
+        // which one applies when. Originally (confirmed with Mark) that meant no
+        // score-bracket mechanism at all - every player used a single flat value,
+        // every game. Per Roman's later request this is now a per-round token draw
+        // instead: see PlayerState.AvailableMeldThresholds and GameManager.DealRound.
         public static readonly int[] MeldThresholds = { 50, 90, 120, 150, 180 };
-        public const int InitialMeldThreshold = 50;
 
         public const int CleanCanastaBonus = 500;
         public const int DirtyCanastaBonus = 300;

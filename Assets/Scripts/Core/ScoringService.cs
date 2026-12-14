@@ -47,5 +47,42 @@ namespace Canasta.Core
         /// </summary>
         public static int EndOfGameWildCanastaAdjustment(PlayerState player) =>
             player.HasAchievedWildCanastaEver ? 0 : GameRules.WildCanastaPenalty;
+
+        /// <summary>
+        /// What the HUD shows as the live, running score during play (per Roman's
+        /// request: "the scores must start with 0's") - points actually earned so
+        /// far (canasta bonuses + melded card values + red 3s), deliberately leaving
+        /// out ScoreRound's two unmelded-cards-in-hand penalties (the point-value
+        /// subtraction and the black-3 flat penalty). Those are real and still apply
+        /// - just only once a round is actually over (TurnController.EndRound still
+        /// uses the full ScoreRound for that, unchanged) - rather than being shown
+        /// continuously as a running deficit before a player has had any chance to
+        /// meld. A freshly dealt hand/foot (no melds yet, no red 3s banked - red 3s
+        /// in the initial deal aren't auto-banked until drawn, see
+        /// TurnController.HandleDrawnCard) is guaranteed to score exactly 0 here.
+        /// </summary>
+        public static int EarnedPointsSoFar(PlayerState player)
+        {
+            int score = 0;
+
+            foreach (var meld in player.Melds)
+            {
+                switch (meld.Type)
+                {
+                    case MeldType.CleanCanasta: score += GameRules.CleanCanastaBonus; break;
+                    case MeldType.DirtyCanasta: score += GameRules.DirtyCanastaBonus; break;
+                    case MeldType.WildCanasta: score += GameRules.WildCanastaBonus; break;
+                }
+
+                score += meld.Cards.Sum(c => c.PointValue);
+            }
+
+            int redThreeCount = player.RedThreesScored.Count;
+            int redThreeTotal = redThreeCount * GameRules.RedThreeValue;
+            if (redThreeCount >= GameRules.RedThreeDoubleThreshold) redThreeTotal *= 2;
+            score += redThreeTotal;
+
+            return score;
+        }
     }
 }

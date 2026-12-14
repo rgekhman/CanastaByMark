@@ -36,6 +36,10 @@ namespace Canasta.UnityLayer
         // into the texture itself, and a plain Image tint can't turn a gray/white
         // stripe into a white/purple one.
         [SerializeField] private Sprite cardBackSprite;
+        // "Canasta By Mark" watermark, shown at 50% opacity over every face-down card
+        // back (opponent hand, hidden foot) - see CardBackLogo.png / CanastaSceneBuilder
+        // GetCardBackLogoSprite. Hidden for face-up cards (CardView.Bind).
+        [SerializeField] private Image cardBackLogo;
 
         public Card Card { get; private set; }
         public bool IsFaceDown { get; private set; }
@@ -83,6 +87,7 @@ namespace Canasta.UnityLayer
                 pointValueLabel.gameObject.SetActive(true);
                 pointValueLabel.text = card.PointValue.ToString();
             }
+            if (cardBackLogo != null) cardBackLogo.gameObject.SetActive(false);
         }
 
         /// <summary>Binds a face-down placeholder (opponent hand / hidden foot) - no card data shown, never selectable.</summary>
@@ -101,6 +106,7 @@ namespace Canasta.UnityLayer
             }
             if (label != null) label.gameObject.SetActive(false);
             if (pointValueLabel != null) pointValueLabel.gameObject.SetActive(false);
+            if (cardBackLogo != null) cardBackLogo.gameObject.SetActive(true);
             SetSelectable(false);
         }
 

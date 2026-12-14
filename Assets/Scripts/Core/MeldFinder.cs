@@ -204,13 +204,15 @@ namespace Canasta.Core
                 .ToList();
 
         /// <summary>
-        /// Any single legal meld this player could lay down right now: the
-        /// threshold-aware search if they haven't made their initial meld yet,
-        /// otherwise the best meld available (including wild-padded short groups,
-        /// and Clean/Dirty/Wild Canastas whenever the hand can complete one).
-        /// Null if nothing in hand qualifies.
+        /// Any single legal meld this player could lay down right now. Always
+        /// threshold-aware (BestInitialMeld) now, not just before the player's first
+        /// meld of the round - per Roman's request, the drawn threshold applies to
+        /// EVERY meld for the whole round, so there's no longer a "no threshold to
+        /// clear" case once the initial meld is out of the way (that's what
+        /// BestAnyMeld below used to be for; it's kept for its own tests/possible
+        /// future use, but no longer called from here). Null if nothing in hand
+        /// clears the current threshold.
         /// </summary>
-        public static List<Card> FindAnyLegalMeld(PlayerState player) =>
-            !player.HasInitialMeld ? BestInitialMeld(player) : BestAnyMeld(player);
+        public static List<Card> FindAnyLegalMeld(PlayerState player) => BestInitialMeld(player);
     }
 }

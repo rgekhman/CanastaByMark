@@ -35,7 +35,7 @@ namespace Canasta.UnityLayer
         private bool _discardPhaseOk;
         private int _lastSelectedCount;
 
-        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool handOverflowing, bool hintAvailable, TurnPhase phase)
+        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool handOverflowing, bool hintAvailable, TurnPhase phase, int roundNumber)
         {
             // Enabled (and, via its PulsingButton, pulsing) only once the hand has more
             // cards than fit in the main row's single line - disabled otherwise, since
@@ -58,7 +58,11 @@ namespace Canasta.UnityLayer
                     ? $"You: {runningScore} ({localMeldedCount} melded)   Opp: {opponentScore.Value} ({opponentMeldedCount ?? 0} melded)"
                     : $"Score: {runningScore} ({localMeldedCount} melded)";
             }
-            if (turnIndicatorLabel != null) turnIndicatorLabel.text = isPlayerTurn ? "Your turn" : "Waiting...";
+            // Shows the round number here instead of "Your turn"/"Waiting..." per
+            // Roman's request, now that the game is round-based (see GameManager.
+            // StartNextRound/DealRound) - isPlayerTurn is still passed in and used
+            // below for button enablement, just no longer shown in this label.
+            if (turnIndicatorLabel != null) turnIndicatorLabel.text = $"Round {roundNumber}";
 
             // Gate each action button to the phase it's actually legal in, so a click
             // out of turn/phase can't reach GameManager and produce a confusing

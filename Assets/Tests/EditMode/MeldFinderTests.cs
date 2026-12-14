@@ -138,16 +138,18 @@ namespace Canasta.Core.Tests
         }
 
         [Test]
-        public void FindAnyLegalMeld_AfterInitialMeld_IgnoresThreshold()
+        public void FindAnyLegalMeld_AfterInitialMeld_StillRespectsThreshold()
         {
+            // Was "...IgnoresThreshold" - per Roman's request, every meld (not just
+            // the player's first one of the round) now has to clear the drawn
+            // threshold, so HasInitialMeld being true no longer exempts a meld
+            // attempt from the check.
             var player = new PlayerState { MeldThreshold = 50, HasInitialMeld = true };
             player.Hand.Add(N(Rank.Four));
             player.Hand.Add(N(Rank.Four));
-            player.Hand.Add(N(Rank.Four)); // same 15-point group, now acceptable
+            player.Hand.Add(N(Rank.Four)); // 3 * 5 = 15, still below the 50 threshold, no wilds to pad with
 
-            var best = MeldFinder.FindAnyLegalMeld(player);
-            Assert.IsNotNull(best);
-            Assert.AreEqual(3, best.Count);
+            Assert.IsNull(MeldFinder.FindAnyLegalMeld(player));
         }
     }
 }

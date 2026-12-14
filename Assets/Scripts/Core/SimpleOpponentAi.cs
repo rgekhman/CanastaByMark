@@ -38,32 +38,20 @@ namespace Canasta.Core
 
         private static void PlayMelds(PlayerState player, TurnController turnController)
         {
-            if (!player.HasInitialMeld)
-            {
-                // Nothing met this round's threshold - stop melding for this turn.
-                // (Still legal: the initial meld is required before going out, not
-                // before discarding on any single turn.)
-                if (!TryPlayInitialMeld(player, turnController)) return;
-            }
-
-            // Keep melding any further natural groups (rank not already on the table,
-            // 3+ copies in hand) until none remain. Recomputed every pass since TryMeld
-            // (and the hand<-foot transition it can trigger) changes player.Hand under us.
+            // Every meld - not just the player's first one of the round - now has to
+            // clear this round's threshold (per Roman's request), so there's no more
+            // "plain natural group, no threshold check" phase after the initial meld;
+            // every attempt uses the same threshold-aware, wild-padded search
+            // (MeldFinder.BestInitialMeld), repeated until nothing left in hand clears
+            // it. Recomputed every pass since TryMeld (and the hand<-foot transition
+            // it can trigger) changes player.Hand under us.
             while (true)
             {
-                var group = MeldFinder.BestNaturalGroup(player);
-                if (group == null) break;
+                var best = MeldFinder.BestInitialMeld(player);
+                if (best == null) break; // nothing left clears the threshold - stop melding for this turn
 
-                var meld = new Meld(group);
-                if (!turnController.TryMeld(player, meld)) break; // shouldn't happen, but don't spin forever
+                if (!turnController.TryMeld(player, new Meld(best))) break; // shouldn't happen, but don't spin forever
             }
-        }
-
-        private static bool TryPlayInitialMeld(PlayerState player, TurnController turnController)
-        {
-            var best = MeldFinder.BestInitialMeld(player);
-            if (best == null) return false;
-            return turnController.TryMeld(player, new Meld(best));
         }
 
         private static void Discard(PlayerState player, TurnController turnController)

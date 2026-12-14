@@ -100,10 +100,17 @@ namespace Canasta.Core
         {
             if (_state.Phase != TurnPhase.Meld) return false;
 
+            // Per Roman's request: the drawn threshold applies for the whole round,
+            // to EVERY meld - not just the player's first one. MeldThreshold itself
+            // never changes mid-round (only DealRound assigns it, once per round),
+            // so this check alone is what makes it "stay through the duration of the
+            // round" - every single TryMeld call re-checks it, every time.
+            if (meld.PointTotal < player.MeldThreshold) return false;
+
             if (!player.HasInitialMeld)
             {
-                if (meld.PointTotal < player.MeldThreshold) return false;
                 player.HasInitialMeld = true;
+                SpendMeldThresholdToken(player);
             }
 
             foreach (var card in meld.Cards)
@@ -115,7 +122,38 @@ namespace Canasta.Core
             if (meld.Type == MeldType.WildCanasta) player.HasAchievedWildCanastaEver = true;
 
             TryTransitionToFoot(player);
+
+            // Melding away a player's literal last cards (rather than discarding them)
+            // can also empty hand+foot - check the same two round-ending conditions
+            // here as in TryDiscard below, so a round can't quietly get stuck mid-meld.
+            if (CheckGoneOut(player))
+            {
+                player.HasGoneOut = true;
+                EndRound();
+            }
+            else
+            {
+                TryEndRoundIfExhausted(player);
+            }
+
             return true;
+        }
+
+        /// <summary>
+        /// Removes the threshold token this player's successful initial meld just
+        /// used (player.MeldThreshold) from their AvailableMeldThresholds pool, so
+        /// it can't be drawn again in a future round. If that empties the pool,
+        /// immediately refills it back to the full set (per Roman's request: once
+        /// exhausted, all 5 become available again) rather than leaving the player
+        /// with nothing left to draw from next round.
+        /// </summary>
+        private void SpendMeldThresholdToken(PlayerState player)
+        {
+            player.AvailableMeldThresholds.Remove(player.MeldThreshold);
+            if (player.AvailableMeldThresholds.Count == 0)
+            {
+                player.AvailableMeldThresholds.AddRange(GameRules.MeldThresholds);
+            }
         }
 
         private void TryTransitionToFoot(PlayerState player)
@@ -141,9 +179,9 @@ namespace Canasta.Core
             if (CheckGoneOut(player))
             {
                 player.HasGoneOut = true;
-                _state.Phase = TurnPhase.RoundOver;
+                EndRound();
             }
-            else
+            else if (!TryEndRoundIfExhausted(player))
             {
                 _state.AdvanceTurn();
             }
@@ -159,6 +197,42 @@ namespace Canasta.Core
             bool hasDirty = player.Melds.Any(m => m.Type == MeldType.DirtyCanasta);
             bool hasWild = player.Melds.Any(m => m.Type == MeldType.WildCanasta);
             return hasClean && hasDirty && hasWild;
+        }
+
+        /// <summary>
+        /// New round-ending rule (per Roman's request): a round ends - even without a
+        /// proper go-out (Clean+Dirty+Wild) - once a player is out of cards (hand and
+        /// foot both empty) AND there are no cards left in the draw/pickup pile to
+        /// keep the game moving. Whoever has the higher score at that point wins the
+        /// round (see EndRound/GameManager's round-result announcement). Requiring the
+        /// draw pile to also be empty (rather than ending the instant hand+foot are
+        /// empty, whatever the stock) is the literal rule as given; a player's hand
+        /// can in rare cases go to empty via a meld while the stock still holds cards
+        /// (see TryMeld above) - that specific edge case isn't covered by this rule
+        /// and is flagged separately, not silently "fixed" by widening this check.
+        /// </summary>
+        private bool TryEndRoundIfExhausted(PlayerState player)
+        {
+            if (_state.Phase == TurnPhase.RoundOver) return true; // already ended
+            if (!player.HandAndFootEmpty || _state.DrawPile.Count > 0) return false;
+
+            EndRound();
+            return true;
+        }
+
+        /// <summary>Ends the round and banks every player's ScoringService.ScoreRound
+        /// result into their cumulative PlayerState.TotalScore - whether the round
+        /// ended via a proper go-out or via TryEndRoundIfExhausted above. Scores are
+        /// never banked more than once per round since both callers only reach here
+        /// through a Phase transition that hasn't already happened (see the
+        /// Phase == RoundOver guards above).</summary>
+        private void EndRound()
+        {
+            _state.Phase = TurnPhase.RoundOver;
+            foreach (var p in _state.Players)
+            {
+                p.TotalScore += ScoringService.ScoreRound(p);
+            }
         }
     }
 }
