@@ -35,17 +35,25 @@ namespace Canasta.UnityLayer
         private bool _discardPhaseOk;
         private int _lastSelectedCount;
 
-        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, bool isPlayerTurn, bool handOverflowing, bool hintAvailable, TurnPhase phase, int roundNumber)
+        public void Render(PlayerState player, int runningScore, int? opponentScore, int? opponentMeldedCount, int? opponentMeldThreshold, bool isPlayerTurn, bool handOverflowing, bool hintAvailable, TurnPhase phase, int roundNumber)
         {
             // Enabled (and, via its PulsingButton, pulsing) only once the hand has more
             // cards than fit in the main row's single line - disabled otherwise, since
             // there'd be nothing extra to show in the overflow dialog.
             if (allHandCardsButton != null) allHandCardsButton.interactable = handOverflowing;
 
+            // No longer switches to "Initial meld made" once the player's first meld
+            // of the round is done - per Roman's request, the drawn threshold applies
+            // to EVERY meld for the whole round now (not just the first), so that text
+            // would have been misleading: the requirement never actually goes away.
+            // Now also shows the opponent's threshold alongside the local player's,
+            // persistently for the whole round (not just as a status-bar message that
+            // fades after 10s - see GameManager.AnnounceMeldThresholds), so it's always
+            // visible, not just right after the round is dealt.
             if (thresholdLabel != null)
             {
-                thresholdLabel.text = player.HasInitialMeld
-                    ? "Initial meld made"
+                thresholdLabel.text = opponentMeldThreshold.HasValue
+                    ? $"Need {player.MeldThreshold} to meld (opp needs {opponentMeldThreshold.Value})"
                     : $"Need {player.MeldThreshold} to meld";
             }
 

@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using Canasta.UnityLayer;
+using Canasta.Core;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem.UI;
 #endif
@@ -67,10 +68,14 @@ A meld of 7+ cards is a canasta:
   Wild canasta (7+ cards, all wild): +2500
 Every meld's own card values are added on top of any canasta bonus.
 
-INITIAL MELD THRESHOLD
-Every player needs 50 points on their first meld of the round before it's
-accepted - flat 50 for everyone, every game (not score-based, not random).
-A natural canasta CAN be a player's initial meld, as long as it clears 50.
+MELD THRESHOLD
+Each player draws a random threshold (50, 90, 120, 150 or 180) at the start
+of every round, from their own pool of those five values - once drawn, a
+value leaves the pool until the pool runs out and refills. Your threshold
+and your opponent's are both shown in the top bar.
+The threshold isn't just for your first meld of the round - EVERY meld you
+lay down that round, the whole round through, must clear it on its own.
+A natural canasta CAN be used to clear it, as long as it meets the total.
 
 GOING OUT
 A player goes out by emptying both hand and foot, having melded at least one
@@ -389,36 +394,94 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             outlineImage.color = Color.black;
             outlineImage.raycastTarget = false; // card clicks are handled by the root's IPointerClickHandler
 
-            var labelGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
-            labelGo.transform.SetParent(root.transform, false);
-            var labelRect = labelGo.GetComponent<RectTransform>();
-            labelRect.anchorMin = Vector2.zero;
-            labelRect.anchorMax = Vector2.one;
-            labelRect.offsetMin = new Vector2(4, 4);
-            labelRect.offsetMax = new Vector2(-4, -4);
+            // Big suit icon, centered on the face - the card's main content, per
+            // Roman's "suit in the middle" request (classic playing-card layout).
+            // CardView.Bind assigns one of the four sprites below by the card's
+            // actual suit and tints it red/black; hidden for the Joker, which uses
+            // JokerIllustration below instead since it has no real suit to draw.
+            var centerSuitGo = new GameObject("CenterSuitIcon", typeof(RectTransform), typeof(Image));
+            centerSuitGo.transform.SetParent(root.transform, false);
+            var centerSuitRect = centerSuitGo.GetComponent<RectTransform>();
+            centerSuitRect.anchorMin = new Vector2(0.5f, 0.5f);
+            centerSuitRect.anchorMax = new Vector2(0.5f, 0.5f);
+            centerSuitRect.pivot = new Vector2(0.5f, 0.5f);
+            centerSuitRect.anchoredPosition = Vector2.zero;
+            centerSuitRect.sizeDelta = new Vector2(56, 68);
+            var centerSuitImage = centerSuitGo.GetComponent<Image>();
+            centerSuitImage.preserveAspect = true;
+            centerSuitImage.raycastTarget = false;
 
-            var label = labelGo.GetComponent<Text>();
-            label.alignment = TextAnchor.MiddleCenter;
-            label.fontSize = 32;
-            label.fontStyle = FontStyle.Bold;
-            label.color = Color.black;
-            label.font = GetDefaultFont();
-            label.resizeTextForBestFit = true;
-            label.resizeTextMinSize = 18;
-            label.resizeTextMaxSize = 32;
+            // Original jester illustration, same spot the old plain "JKR" text used
+            // to fill - shown only for the Joker (CardView.Bind), which has no real
+            // suit for CenterSuitIcon above to draw. Roman asked for art here instead
+            // of text; he first sent a watermarked stock photo, which can't be used
+            // (not licensed for a distributed build), so this is an original drawing
+            // instead - see GetJokerIllustrationSprite.
+            var jokerIllustrationGo = new GameObject("JokerIllustration", typeof(RectTransform), typeof(Image));
+            jokerIllustrationGo.transform.SetParent(root.transform, false);
+            var jokerIllustrationRect = jokerIllustrationGo.GetComponent<RectTransform>();
+            jokerIllustrationRect.anchorMin = Vector2.zero;
+            jokerIllustrationRect.anchorMax = Vector2.one;
+            jokerIllustrationRect.offsetMin = new Vector2(6, 6);
+            jokerIllustrationRect.offsetMax = new Vector2(-6, -6);
+            var jokerIllustrationImage = jokerIllustrationGo.GetComponent<Image>();
+            jokerIllustrationImage.sprite = GetJokerIllustrationSprite();
+            jokerIllustrationImage.preserveAspect = true;
+            jokerIllustrationImage.raycastTarget = false;
 
-            // Small meld point value, pinned to the top-left corner.
+            // Top-left corner badge: rank text stacked above a small copy of the same
+            // suit icon (classic playing-card corner), per Roman's "suit and rank in
+            // the top left corner" request.
+            // Shared box width for both the rank text and the suit icon below it, so
+            // centering each within the same width lines their centers up - rank is
+            // wider (needs room for "10" at a larger font) than the suit icon, so a
+            // plain shared left edge (the old layout) put the suit noticeably left of
+            // the rank's visual center instead of directly under it.
+            const float cornerBoxX = 4f, cornerBoxWidth = 28f;
+
+            var cornerRankGo = new GameObject("CornerRankLabel", typeof(RectTransform), typeof(Text));
+            cornerRankGo.transform.SetParent(root.transform, false);
+            var cornerRankRect = cornerRankGo.GetComponent<RectTransform>();
+            cornerRankRect.anchorMin = new Vector2(0f, 1f);
+            cornerRankRect.anchorMax = new Vector2(0f, 1f);
+            cornerRankRect.pivot = new Vector2(0f, 1f);
+            cornerRankRect.anchoredPosition = new Vector2(cornerBoxX, -3);
+            cornerRankRect.sizeDelta = new Vector2(cornerBoxWidth, 20);
+
+            var cornerRankLabel = cornerRankGo.GetComponent<Text>();
+            cornerRankLabel.alignment = TextAnchor.UpperCenter;
+            cornerRankLabel.fontSize = 18;
+            cornerRankLabel.fontStyle = FontStyle.Bold;
+            cornerRankLabel.color = Color.black;
+            cornerRankLabel.font = GetDefaultFont();
+
+            const float cornerSuitSize = 18f;
+            var cornerSuitGo = new GameObject("CornerSuitIcon", typeof(RectTransform), typeof(Image));
+            cornerSuitGo.transform.SetParent(root.transform, false);
+            var cornerSuitRect = cornerSuitGo.GetComponent<RectTransform>();
+            cornerSuitRect.anchorMin = new Vector2(0f, 1f);
+            cornerSuitRect.anchorMax = new Vector2(0f, 1f);
+            cornerSuitRect.pivot = new Vector2(0f, 1f);
+            // Horizontally centered under CornerRankLabel's box (same cornerBoxWidth),
+            // directly below it (that label's own 20px height plus a 1px gap).
+            cornerSuitRect.anchoredPosition = new Vector2(cornerBoxX + (cornerBoxWidth - cornerSuitSize) / 2f, -24);
+            cornerSuitRect.sizeDelta = new Vector2(cornerSuitSize, cornerSuitSize);
+            var cornerSuitImage = cornerSuitGo.GetComponent<Image>();
+            cornerSuitImage.preserveAspect = true;
+            cornerSuitImage.raycastTarget = false;
+
+            // Small meld point value, pinned to the bottom-left corner.
             var pointValueGo = new GameObject("PointValue", typeof(RectTransform), typeof(Text));
             pointValueGo.transform.SetParent(root.transform, false);
             var pointValueRect = pointValueGo.GetComponent<RectTransform>();
-            pointValueRect.anchorMin = new Vector2(0f, 1f);
-            pointValueRect.anchorMax = new Vector2(0f, 1f);
-            pointValueRect.pivot = new Vector2(0f, 1f);
-            pointValueRect.anchoredPosition = new Vector2(4, -3);
+            pointValueRect.anchorMin = new Vector2(0f, 0f);
+            pointValueRect.anchorMax = new Vector2(0f, 0f);
+            pointValueRect.pivot = new Vector2(0f, 0f);
+            pointValueRect.anchoredPosition = new Vector2(4, 3);
             pointValueRect.sizeDelta = new Vector2(24, 16);
 
             var pointValueLabel = pointValueGo.GetComponent<Text>();
-            pointValueLabel.alignment = TextAnchor.UpperLeft;
+            pointValueLabel.alignment = TextAnchor.LowerLeft;
             pointValueLabel.fontSize = 11;
             pointValueLabel.fontStyle = FontStyle.Bold;
             pointValueLabel.color = new Color(0.35f, 0.35f, 0.35f);
@@ -426,19 +489,26 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
 
             // "Canasta By Mark" watermark over the face-down back, 50% opacity (see
             // GetCardBackLogoSprite). Sits above the outline, below the (face-up-only)
-            // label/point-value text, and starts hidden - CardView.Bind/BindFaceDown
-            // toggle it based on which side is showing.
+            // text/icons above, and starts hidden - CardView.Bind/BindFaceDown toggle
+            // it based on which side is showing.
             var cardBackLogoImage = AddCardBackLogoOverlay(root.transform);
             cardBackLogoImage.gameObject.SetActive(false);
 
             var cardView = root.AddComponent<CardView>();
             var so = new SerializedObject(cardView);
             so.FindProperty("background").objectReferenceValue = background;
-            so.FindProperty("label").objectReferenceValue = label;
+            so.FindProperty("centerSuitIcon").objectReferenceValue = centerSuitImage;
+            so.FindProperty("jokerIllustration").objectReferenceValue = jokerIllustrationImage;
+            so.FindProperty("cornerRankLabel").objectReferenceValue = cornerRankLabel;
+            so.FindProperty("cornerSuitIcon").objectReferenceValue = cornerSuitImage;
             so.FindProperty("pointValueLabel").objectReferenceValue = pointValueLabel;
             so.FindProperty("stripedBackgroundSprite").objectReferenceValue = GetStripedCardFillSprite();
             so.FindProperty("cardBackSprite").objectReferenceValue = GetCardBackSprite();
             so.FindProperty("cardBackLogo").objectReferenceValue = cardBackLogoImage;
+            so.FindProperty("clubsIconSprite").objectReferenceValue = GetSuitIconSprite(Suit.Clubs);
+            so.FindProperty("diamondsIconSprite").objectReferenceValue = GetSuitIconSprite(Suit.Diamonds);
+            so.FindProperty("heartsIconSprite").objectReferenceValue = GetSuitIconSprite(Suit.Hearts);
+            so.FindProperty("spadesIconSprite").objectReferenceValue = GetSuitIconSprite(Suit.Spades);
             so.ApplyModifiedPropertiesWithoutUndo();
 
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, CardViewPrefabPath);
@@ -587,15 +657,19 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         {
             // Left-middle anchored with a small fixed size now (not vertically stretched
             // the way the old full-height inline column was) - it only needs to hold
-            // four header buttons these days, with the actual meld/discard cards living
-            // in the dialogs instead. Vertically centered on the left edge of the screen
-            // so it sits clear of the TopInfoBar/StatusBar above and the hand row below.
-            // 164 tall comfortably fits four real 32px-tall buttons plus the column's
-            // own padding/spacing (24 + 3*4 + 4*32 = 164, 4px matching the Hud panel's
-            // own button spacing) now that the headers are full buttons, not the
-            // slimmer 28px text labels they used to be.
+            // three VISIBLE header buttons these days (Discard Pile is created below but
+            // hidden - see its SetActive(false) just after it's built - since the
+            // discard pile's top card is already shown on the table), with the actual
+            // meld/discard cards living in the dialogs instead. Vertically centered on
+            // the left edge of the screen so it sits clear of the TopInfoBar/StatusBar
+            // above and the hand row below.
+            // 128 tall comfortably fits three real 32px-tall buttons plus the column's
+            // own padding/spacing (24 + 2*4 + 3*32 = 128, 4px matching the Hud panel's
+            // own button spacing) now that the hidden Discard Pile button's slot is no
+            // longer reserved (per Roman's follow-up request to shrink the panel to
+            // match, rather than leave the gap it left behind).
             var column = CreateAnchored("MeldColumn", parent, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(0f, 0.5f), new Vector2(16, 0), new Vector2(240, 164));
+                new Vector2(0f, 0.5f), new Vector2(16, 0), new Vector2(240, 128));
 
             var panelImage = column.gameObject.AddComponent<Image>();
             panelImage.color = new Color(0, 0, 0, 0.2f);
@@ -622,10 +696,9 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             // dialog listing every discarded card) isn't shown. Left wired up below
             // (OpenClicked still attached) rather than deleted, so it's a one-line
             // revert if it needs to come back. The VerticalLayoutGroup above skips
-            // inactive children automatically, so the column just has one less button
-            // and a bit of empty space where this used to sit - not re-sized to
-            // compensate, since that's a cosmetic tweak better judged by eye in the
-            // Editor than guessed at blind.
+            // inactive children automatically, so the column just has one less button;
+            // the column's own fixed size above is now sized for three buttons (not
+            // four) to match, so there's no leftover empty space where this used to sit.
             discardPileHeader.gameObject.SetActive(false);
             var allCardsHeader = BuildMeldColumnHeader(column, "All Cards In My Hand");
             // Pulses (via PulsingButton, same component the Draw button uses) once
@@ -1764,6 +1837,66 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
             }, size);
         }
 
+        /// <summary>Loads the real club/diamond/heart/spade artwork Roman supplied
+        /// (Assets/Art/Suit*.png - cropped from his uploaded image, alpha-only so the
+        /// original black/red fill doesn't matter; CardView tints it red/black itself)
+        /// as a plain (non-sliced) sprite, same import-settings pattern as
+        /// GetCardBackLogoSprite below. This replaced an earlier procedurally-drawn
+        /// version (plain SetPixel-painted silhouettes, same approach as every other
+        /// sprite in this file) once Roman asked for these specific icons instead -
+        /// CardView used to show the suit as a Unicode symbol (♣♦♥♠) appended to the
+        /// rank label before either of those, but those glyphs are outside the basic
+        /// Latin subset Unity's built-in WebGL font embeds and silently vanished in a
+        /// WebGL build. Returns null for anything other than Clubs/Diamonds/Hearts/
+        /// Spades (i.e. Joker, which isn't a real suit) - CardView hides the icon then.</summary>
+        private static Sprite GetSuitIconSprite(Suit suit)
+        {
+            string name = suit switch
+            {
+                Suit.Clubs => "SuitClubs",
+                Suit.Diamonds => "SuitDiamonds",
+                Suit.Hearts => "SuitHearts",
+                Suit.Spades => "SuitSpades",
+                _ => null
+            };
+            if (name == null) return null;
+
+            return LoadArtSprite($"Assets/Art/{name}.png", $"cards will show without a {suit} icon");
+        }
+
+        /// <summary>Loads the original jester illustration (Assets/Art/JokerIllustration.png)
+        /// drawn for the Joker's center-of-card content (CardView.jokerIllustration) -
+        /// Roman first sent a watermarked stock photo for this, which can't be used (not
+        /// licensed for a distributed build - the watermark itself is the stock site's
+        /// licensing mark), so this is original artwork instead.</summary>
+        private static Sprite GetJokerIllustrationSprite() =>
+            LoadArtSprite("Assets/Art/JokerIllustration.png", "the Joker will show without its illustration");
+
+        /// <summary>Shared loader for a real (non-procedural) art asset in Assets/Art -
+        /// forces the texture-import settings every such sprite in this file needs
+        /// (Sprite type, alpha preserved, no 9-slicing, since these all have real
+        /// detail 9-slice stretching would distort) on every Build Scene run, same as
+        /// the procedurally generated sprites are re-imported on every run.</summary>
+        private static Sprite LoadArtSprite(string path, string missingFileWarning)
+        {
+            if (!File.Exists(path))
+            {
+                Debug.LogWarning($"CanastaSceneBuilder: {path} not found - {missingFileWarning}.");
+                return null;
+            }
+
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.mipmapEnabled = false;
+            importer.alphaIsTransparency = true;
+            importer.SaveAndReimport();
+
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
         // Source artwork for the card-back watermark - a real (non-procedural) asset
         // checked into the project, unlike every other sprite in this file.
         private const string CardBackLogoPath = "Assets/Art/CardBackLogo.png";
@@ -1773,26 +1906,8 @@ Wild Canasta in any round takes a one-time -2500 penalty.";
         /// - unlike the procedural sprites above, this one has real detail that 9-slice
         /// stretching would distort) every time Build Scene runs, same as the
         /// procedurally generated sprites are re-imported on every run.</summary>
-        private static Sprite GetCardBackLogoSprite()
-        {
-            if (!File.Exists(CardBackLogoPath))
-            {
-                Debug.LogWarning($"CanastaSceneBuilder: {CardBackLogoPath} not found - " +
-                    "card backs will show without the watermark. Drop the logo PNG there and re-run Build Scene.");
-                return null;
-            }
-
-            AssetDatabase.ImportAsset(CardBackLogoPath, ImportAssetOptions.ForceUpdate);
-            var importer = (TextureImporter)AssetImporter.GetAtPath(CardBackLogoPath);
-            importer.textureType = TextureImporterType.Sprite;
-            importer.spriteImportMode = SpriteImportMode.Single;
-            importer.filterMode = FilterMode.Bilinear;
-            importer.mipmapEnabled = false;
-            importer.alphaIsTransparency = true;
-            importer.SaveAndReimport();
-
-            return AssetDatabase.LoadAssetAtPath<Sprite>(CardBackLogoPath);
-        }
+        private static Sprite GetCardBackLogoSprite() =>
+            LoadArtSprite(CardBackLogoPath, "card backs will show without the watermark. Drop the logo PNG there and re-run Build Scene");
 
         /// <summary>Adds the "Canasta By Mark" watermark as a child Image, inset a few
         /// pixels from the card edge and tinted to 90% alpha (10% transparent) per

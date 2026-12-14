@@ -32,14 +32,24 @@ namespace Canasta.UnityLayer
 
             if (badgeLabel == null) return;
 
-            badgeLabel.text = meld.Type switch
+            // Always shown now (per Roman's request) rather than only for an actual
+            // 7+ card canasta - every meld gets its point total, and a canasta also
+            // gets its type prefixed on. PointTotal is just the cards' own face
+            // values (same number TurnController/HudController check against the
+            // round's threshold) - it does NOT include the end-of-round canasta
+            // bonus from ScoringService.ScoreRound, which only applies once the
+            // round is scored, not per meld.
+            string canastaType = meld.Type switch
             {
                 MeldType.CleanCanasta => "Clean Canasta",
                 MeldType.DirtyCanasta => "Dirty Canasta",
                 MeldType.WildCanasta => "Wild Canasta",
-                _ => string.Empty
+                _ => null
             };
-            badgeLabel.gameObject.SetActive(meld.IsCanasta);
+            badgeLabel.text = canastaType != null
+                ? $"{canastaType} - {meld.PointTotal} pts"
+                : $"{meld.PointTotal} pts";
+            badgeLabel.gameObject.SetActive(true);
         }
     }
 }

@@ -473,6 +473,7 @@ namespace Canasta.UnityLayer
 
             int? opponentScore = null;
             int? opponentMeldedCount = null;
+            int? opponentMeldThreshold = null;
             if (State.Players.Count > 1)
             {
                 var opponent = State.Players[1];
@@ -480,6 +481,13 @@ namespace Canasta.UnityLayer
                 opponentMeldArea?.Render(opponent.Melds);
                 opponentScore = ScoringService.EarnedPointsSoFar(opponent);
                 opponentMeldedCount = opponent.Melds.Sum(m => m.Cards.Count);
+                // Passed through so HudController can show both players' thresholds in
+                // the (persistent) top info bar, not just in the status bar's 10s-then-
+                // gone announcement (AnnounceMeldThresholds below) - per Roman's report
+                // that the status-bar version "needs to be there, but it is not": a
+                // toast that's long gone by the time you look up reads as never having
+                // shown at all, so this keeps it visible for the whole round instead.
+                opponentMeldThreshold = opponent.MeldThreshold;
             }
 
             Card topDiscard = State.DiscardPile.Count > 0 ? State.DiscardPile[State.DiscardPile.Count - 1] : null;
@@ -498,7 +506,7 @@ namespace Canasta.UnityLayer
             bool handOverflowing = localHandView != null && local.Hand.Count > localHandView.CardsPerRowAtFullSize();
             bool hintAvailable = isLocalTurn && State.Phase == TurnPhase.Meld
                                   && MeldFinder.FindAnyLegalMeld(local) != null;
-            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, isLocalTurn, handOverflowing, hintAvailable, State.Phase, State.RoundNumber);
+            hud?.Render(local, runningScore, opponentScore, opponentMeldedCount, opponentMeldThreshold, isLocalTurn, handOverflowing, hintAvailable, State.Phase, State.RoundNumber);
 
             MaybeScheduleOpponentTurn(local);
         }
